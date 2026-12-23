@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Aloud</title>
+<meta name="description" content="Listen to any link, file or text.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script src="app.js" type="module"></script>
+</head>
+<body>
+<header class="top">
+  <button class="brand" id="home" type="button"><img src="icon.svg" alt="" width="26" height="26">Aloud</button>
+  <button class="quiet" id="new" type="button" hidden>Open something else</button>
+</header>
+
+<main id="start" class="start">
+  <h1>Listen to anything you can read</h1>
+  <form id="form" class="intake">
+    <label class="hidden" for="input">Link or text</label>
+    <textarea id="input" rows="4" dir="auto" placeholder="Paste a link or some text" autofocus></textarea>
+    <div class="intake-row">
+      <button class="quiet" id="pick" type="button">Choose a file</button>
+      <button class="primary" id="go" type="submit">Listen</button>
+    </div>
+  </form>
+  <input id="file" type="file" hidden accept=".pdf,.docx,.epub,.txt,.md,.markdown,.html,.htm">
+  <p class="hint">You can also drop a PDF, Word file, EPUB, web page or text file anywhere on this page.</p>
+  <p class="problem" id="problem" role="alert" hidden></p>
+  <button class="resume" id="resume" type="button" hidden></button>
+</main>
+
+<main id="reader" class="reader" hidden>
+  <article id="article"></article>
+</main>
+
+<section id="player" class="player" aria-label="Player" hidden>
+  <p class="notice" id="notice" role="status" hidden></p>
+  <canvas id="strip" class="strip" role="slider" tabindex="0" aria-label="Position in the text" aria-valuemin="1"></canvas>
+  <div class="controls">
+    <div class="transport">
+      <button class="icon" id="back" type="button" aria-label="Previous sentence"><svg viewBox="0 0 24 24"><path d="M7 5v14M19 5.5v13L9.5 12z"/></svg></button>
+      <button class="icon play" id="play" type="button" aria-label="Play">
+        <svg class="i-play" viewBox="0 0 24 24"><path d="M7.5 4.5v15L20 12z"/></svg>
+        <svg class="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg>
+      </button>
+      <button class="icon" id="next" type="button" aria-label="Next sentence"><svg viewBox="0 0 24 24"><path d="M17 5v14M5 5.5v13l9.5-6.5z"/></svg></button>
+      <span class="left" id="left"></span>
+    </div>
+    <div class="settings">
+      <label class="field">Language <select id="language"></select></label>
+      <label class="field">Voice <select id="voice"></select></label>
+      <label class="field">Speed <select id="speed">
+        <option value="0.75">0.75×</option><option value="0.9">0.9×</option><option value="1" selected>1×</option>
+        <option value="1.15">1.15×</option><option value="1.3">1.3×</option><option value="1.5">1.5×</option>
+        <option value="1.75">1.75×</option><option value="2">2×</option>
+      </select></label>
+      <button class="quiet" id="save" type="button">Save as MP3</button>
+    </div>
+  </div>
+  <p class="privacy" id="privacy"></p>
+</section>
+
+<div id="drop" class="drop" hidden><p>Drop the file to listen to it</p></div>
+</body>
+</html>

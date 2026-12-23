@@ -1,0 +1,246 @@
+"""The voices: Kokoro runs on this machine, Edge voices come from Microsoft online."""
+import asyncio
+import hashlib
+import io
+import json
+import logging
+import os
+import threading
+from pathlib import Path
+
+import edge_tts
+import httpx
+import numpy as np
+import soundfile
+
+from . import text as t
+
+log = logging.getLogger("aloud")
+
+DATA = Path(os.environ.get("ALOUD_DATA", Path(__file__).parent.parent / "data"))
+CACHE = DATA / "cache"
+CACHE_LIMIT = 2 * 1024**3
+RATE = 24000
+
+KOKORO_REPO = (
+    "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/"
+    "1939ad2a8e416c0acfeecc08a694d14ef25f2231"
+)
+# The best graded voices from Kokoro's own list.
+KOKORO_VOICES = {
+    "af_heart": "Heart", "af_bella": "Bella", "af_nicole": "Nicole (whisper)",
+    "am_michael": "Michael", "am_fenrir": "Fenrir", "am_puck": "Puck",
+    "bf_emma": "Emma", "bm_george": "George", "bm_fable": "Fable",
+}
+FALLBACK = "kokoro:af_heart"
+
+
+class VoiceError(Exception):
+    """A voice could not do it, in words the reader can act on."""
+
+
+class UnsupportedText(VoiceError):
+    """This voice cannot read this script; another one can."""
+
+
+# --- Kokoro -------------------------------------------------------------------
+
+
+class KokoroEngine:
+    def __init__(self) -> None:
+        self.state = "waiting"  # waiting, downloading, ready, failed
+        self.progress = 0.0
+        self._model = None
+        self._ready = asyncio.Event()
+        self._lock = asyncio.Lock()  # one sentence at a time already uses every core
+
+    def start(self) -> None:
+        if self.state in ("waiting", "failed"):
+            self.state = "downloading"
+            self._ready.clear()
+            self._task = asyncio.create_task(self._prepare())
+
+    async def _prepare(self) -> None:
+        try:
+            folder = DATA / "kokoro"
+            folder.mkdir(parents=True, exist_ok=True)
+            model, voices = folder / "model.onnx", folder / "voices.npz"
+            async with httpx.AsyncClient(follow_redirects=True, timeout=60) as client:
+                if not voices.exists():
+                    styles = {}
+                    for name in KOKORO_VOICES:
+                        response = await client.get(f"{KOKORO_REPO}/voices/{name}.bin")
+                        response.raise_for_status()
+                        styles[name] = np.frombuffer(response.content, np.float32).reshape(-1, 1, 256)
+                    partial = folder / "voices.part.npz"
+                    np.savez(partial, **styles)
+                    partial.replace(voices)
+                if not model.exists():
+                    await self._download(client, f"{KOKORO_REPO}/onnx/model.onnx", model)
+            self._model = await asyncio.to_thread(self._load, model, voices)
+            self.state = "ready"
+        except Exception:
+            log.exception("Kokoro could not be prepared")
+            self.state = "failed"
+        finally:
+            self._ready.set()
+
+    async def _download(self, client: httpx.AsyncClient, url: str, target: Path) -> None:
+        partial = target.with_suffix(".part")
+        async with client.stream("GET", url) as response:
+            response.raise_for_status()
+            total, done = int(response.headers.get("content-length", 0)), 0
+            with partial.open("wb") as file:
+                async for chunk in response.aiter_bytes(1 << 20):
+                    file.write(chunk)
+                    done += len(chunk)
+                    self.progress = done / total if total else 0
+        if total and done != total:
+            raise OSError("The voice download was cut short")
+        partial.replace(target)
+
+    @staticmethod
+    def _load(model: Path, voices: Path):
+        from kokoro_onnx import Kokoro  # slow import, so only when needed
+
+        return Kokoro(str(model), str(voices))
+
+    async def speak(self, text: str, name: str, wanted=None) -> np.ndarray:
+        if not t.mostly_latin(text):
+            raise UnsupportedText("This voice only reads English. Choose a voice in this language.")
+        self.start()
+        await self._ready.wait()
+        if self.state != "ready":
+            raise VoiceError("The Kokoro voice could not be downloaded. Check your connection and try again.")
+        async with self._lock:
+            if wanted and not await wanted():
+                raise asyncio.CancelledError  # the listener has moved on
+            language = "en-gb" if name.startswith("b") else "en-us"
+            try:
+                audio, _ = await asyncio.to_thread(self._model.create, text, voice=name, lang=language)
+            except ValueError as error:
+                raise UnsupportedText("This voice could not pronounce that sentence.") from error
+        return audio
+
+
+# --- Edge ---------------------------------------------------------------------
+
+
+def _proxy() -> str | None:
+    return os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")
+
+
+async def edge_speak(text: str, name: str) -> np.ndarray:
+    async def collect() -> bytes:
+        mp3 = bytearray()
+        async for part in edge_tts.Communicate(text, name, proxy=_proxy()).stream():
+            if part["type"] == "audio":
+                mp3 += part["data"]
+        return bytes(mp3)
+
+    try:
+        audio, rate = soundfile.read(io.BytesIO(await asyncio.wait_for(collect(), 30)), dtype="float32")
+    except Exception as error:  # an unofficial service can fail in any number of ways
+        log.warning("Edge voice %s failed: %s", name, type(error).__name__)
+        raise VoiceError("Microsoft's online voices are not answering right now.") from error
+    if rate != RATE:
+        raise VoiceError("Microsoft's online voices sent audio in an unexpected format.")
+    return audio
+
+
+async def _edge_voices() -> list[dict]:
+    saved = DATA / "edge-voices.json"
+    try:
+        found = await edge_tts.list_voices(proxy=_proxy())
+        voices = [
+            {
+                "id": f"edge:{v['ShortName']}",
+                "name": v["ShortName"].split("-")[-1].removesuffix("Neural").replace("Multilingual", " (multilingual)"),
+                "engine": "edge",
+                "locale": v["Locale"],
+                "gender": v["Gender"].lower(),
+            }
+            for v in found
+        ]
+        DATA.mkdir(parents=True, exist_ok=True)
+        saved.write_text(json.dumps(voices))
+        return voices
+    except Exception as error:
+        log.warning("Edge voice list unavailable: %s", type(error).__name__)
+        return json.loads(saved.read_text()) if saved.exists() else []
+
+
+# --- everything together --------------------------------------------------------
+
+
+class Voices:
+    def __init__(self) -> None:
+        self.kokoro = KokoroEngine()
+        self._list: list[dict] = []
+        self._has_edge = False
+
+    async def all(self) -> list[dict]:
+        if not self._has_edge:
+            edge = await _edge_voices()
+            self._has_edge = bool(edge)
+            self._list = [
+                {
+                    "id": f"kokoro:{key}", "name": name, "engine": "kokoro",
+                    "locale": "en-GB" if key[0] == "b" else "en-US",
+                    "gender": "female" if key[1] == "f" else "male",
+                }
+                for key, name in KOKORO_VOICES.items()
+            ] + edge
+        return self._list
+
+    async def speak(self, text: str, voice: str, wanted=None) -> tuple[Path, str]:
+        """Return an audio file and the voice that really spoke."""
+        voices = {v["id"]: v for v in await self.all()}
+        if voice not in voices:
+            raise VoiceError("That voice is not available. Choose another one.")
+        engine, _, name = voice.partition(":")
+        language = voices[voice]["locale"].split("-")[0]
+        spoken = t.for_speech(text, language)
+        path = CACHE / f"{hashlib.sha256(f'{voice}|{spoken}'.encode()).hexdigest()}.flac"
+        if path.exists():
+            path.touch()
+            return path, voice
+        if not t.is_speakable(spoken):
+            audio = np.zeros(RATE // 5, np.float32)
+        elif engine == "kokoro":
+            audio = await self.kokoro.speak(spoken, name, wanted)
+        else:
+            try:
+                audio = await edge_speak(spoken, name)
+            except VoiceError:
+                # Never the other way round: text given to a private voice stays here.
+                if language != "en" or not t.mostly_latin(spoken):
+                    raise
+                return await self.speak(text, FALLBACK, wanted)
+        await asyncio.to_thread(_save, path, trim(audio))
+        return path, voice
+
+
+def trim(audio: np.ndarray) -> np.ndarray:
+    """Cut the silence voices leave at each end, so the gaps between sentences are ours."""
+    loud = np.flatnonzero(np.abs(audio) > 0.004)
+    if not len(loud):
+        return audio
+    return audio[max(0, loud[0] - RATE // 25): loud[-1] + RATE // 12]
+
+
+def _save(path: Path, audio: np.ndarray) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    partial = path.with_suffix(f".{threading.get_ident()}.part")
+    soundfile.write(partial, audio, RATE, format="FLAC")
+    partial.replace(path)
+
+
+def prune_cache() -> None:
+    """Drop the least recently played audio once the cache outgrows its limit."""
+    files = sorted(((f.stat().st_mtime, f.stat().st_size, f) for f in CACHE.glob("*.flac")), reverse=True)
+    total = 0
+    for _, size, file in files:
+        total += size
+        if total > CACHE_LIMIT:
+            file.unlink(missing_ok=True)
