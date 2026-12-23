@@ -50,7 +50,7 @@ async function openText(read) {
   try {
     const opened = await read();
     trip++;
-    history.pushState({ text: true }, "", "./");
+    history.pushState({}, "", "./?last");
     store.set("last", { doc: opened });
     showReader(opened);
   } catch (error) {
@@ -101,11 +101,19 @@ const places = new Map(); // address -> the sentence reached there
 let trip = 0; // goes up with every page asked for, so that late answers are ignored
 let win = null; // the window of the web page on show, or null
 
-const frame = $("frame");
 // Safari ignores clicks inside a frame that may not run scripts. There the page's own rule against
 // scripts (see tidy) does that work alone.
 const isSafari = /AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Edg\//.test(navigator.userAgent);
-frame.setAttribute("sandbox", `allow-same-origin allow-forms${isSafari ? " allow-scripts" : ""}`);
+const SANDBOX = `allow-same-origin allow-forms${isSafari ? " allow-scripts" : ""}`;
+
+/** Every page gets a new frame. Reusing one would add steps of its own to the browser's Back button. */
+function freshFrame() {
+  const frame = $("frame").cloneNode();
+  frame.removeAttribute("srcdoc");
+  frame.setAttribute("sandbox", SANDBOX);
+  $("frame").replaceWith(frame);
+  return frame;
+}
 
 const short = (url) => (url ?? "").replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
 const addressOf = (url) => `./?url=${encodeURIComponent(url)}`;
@@ -147,6 +155,7 @@ async function browse(url, andPlay = false) {
     if (page.doc) return showReader(page.doc, places.get(key) ?? 0, andPlay);
 
     const { html, title } = web.tidy(page.html, key);
+    const frame = freshFrame();
     await web.display(frame, html);
     if (mine !== trip) return;
     const shown = frame.contentWindow;
@@ -164,6 +173,7 @@ async function browse(url, andPlay = false) {
   } catch (error) {
     if (mine !== trip) return;
     $("page-problem").querySelector("p").textContent = explain(error);
+    $("original").href = key;
     $("page-problem").hidden = false;
   } finally {
     if (mine === trip) $("loading").hidden = true;
@@ -253,7 +263,7 @@ function route() {
   const last = store.get("last");
   trip++;
   if (/^https?:/i.test(url ?? "")) browse(url);
-  else if (history.state?.text && last?.doc) showReader(last.doc, store.get("position") ?? 0);
+  else if (new URLSearchParams(location.search).has("last") && last?.doc) showReader(last.doc, store.get("position") ?? 0);
   else showStart();
 }
 addEventListener("popstate", route);
@@ -270,7 +280,7 @@ function setView(view) {
   $("reader-toggle").hidden = !url || view === "start" || Boolean(pages.get(url.replace(/#.*/, ""))?.doc);
   $("reader-toggle").setAttribute("aria-pressed", String(view === "reader"));
   if (view === "reader") $("address").value = short(url);
-  if (view !== "web") { win = null; frame.removeAttribute("srcdoc"); }
+  if (view !== "web") { win = null; freshFrame(); }
 }
 
 function showStart() {
@@ -352,7 +362,7 @@ $("home").addEventListener("click", () => {
   route();
 });
 $("resume").addEventListener("click", () => {
-  history.pushState({ text: true }, "", "./");
+  history.pushState({}, "", "./?last");
   route();
 });
 

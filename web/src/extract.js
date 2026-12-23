@@ -133,14 +133,19 @@ async function read(url, asHtml) {
     throw new ExtractError("The link reader could not be reached. Check your connection, or paste the text instead.");
   }
   if (response.status === 429) throw new ExtractError("Too many links in a short time. Wait a minute and try again.");
-  if (!response.ok) throw new ExtractError("That page could not be opened. Check the link, or copy the text and paste it here.");
+  if (!response.ok) {
+    const error = new ExtractError("That page could not be opened here. Try again, or open the original and paste its text into Aloud.");
+    error.refused = true;
+    throw error;
+  }
   return response.text();
 }
 
 /** Either { html } for a web page, or { doc } for anything else that has text in it. */
 export async function fetchPage(url) {
   if (!/\.(pdf|txt|md)$/i.test(new URL(url).pathname)) {
-    const html = await read(url, true);
+    // The service sometimes fails to give a page's design but can still give its words.
+    const html = await read(url, true).catch((error) => { if (!error.refused) throw error; return ""; });
     if (/^\s*(<!doctype html|<html|<!--)/i.test(html)) return { html };
   }
   return { doc: await fromReader(url) };

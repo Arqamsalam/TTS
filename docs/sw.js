@@ -1,7 +1,7 @@
 // Keeps the site working offline, and isolates the page so voices may use several cores.
 // "credentialless" lets web pages shown inside Aloud keep their pictures and styles. Safari ignores it,
 // so voices there use one core, and everything else works the same.
-const CACHE = "aloud-site-9b86a56361f2";
+const CACHE = "aloud-site-d484b44a088e";
 
 const FILES = ["./","app.js","chunks/browser-FWCEYYQ2.js","chunks/chunk-AMNRAVVD.js","chunks/chunk-HDJXJYGR.js","chunks/lamejs-K62CLVEI.js","chunks/mammoth.browser-QDWFLZP3.js","chunks/ort.webgpu.bundle.min-QNRBKYZT.js","chunks/pdf-PDBUXMY7.js","chunks/readability-G4VMUPW4.js","chunks/tinyld.light.node-KCUFEQ4N.js","icon.svg","style.css","worker.js"]; // the build adds the rest, apart from the large voice engine
 

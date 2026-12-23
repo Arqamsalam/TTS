@@ -85,3 +85,13 @@ test("links", async (t) => {
   t.mock.method(globalThis, "fetch", async () => new Response("<html><p>Hi</p></html>"));
   assert.deepEqual(await fetchPage("https://x.org/"), { html: "<html><p>Hi</p></html>" });
 });
+
+test("a page whose design cannot be fetched still gives its words", async (t) => {
+  t.mock.method(globalThis, "fetch", async (_, { headers }) => (headers["x-respond-with"]
+    ? new Response("no", { status: 422 })
+    : new Response("Title: Opening\n\nMarkdown Content:\nThe first chapter is short.")));
+  const { doc } = await fetchPage("https://x.org/a");
+  assert.equal(doc.title, "Opening");
+  t.mock.method(globalThis, "fetch", async () => new Response("no", { status: 422 }));
+  await assert.rejects(fetchPage("https://x.org/a"), /could not be opened/);
+});
