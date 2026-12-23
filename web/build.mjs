@@ -22,6 +22,8 @@ for (const file of ["ort-wasm-simd-threaded.mjs", "ort-wasm-simd-threaded.wasm"]
   await cp(new URL(`onnxruntime-web/dist/${file}`, modules), new URL(`ort/${file}`, out));
 }
 await mkdir(new URL("fonts/", out));
+await cp(new URL("@fontsource/young-serif/files/young-serif-latin-400-normal.woff2", modules), new URL("fonts/young.woff2", out));
+await cp(new URL("@fontsource/young-serif/LICENSE", modules), new URL("fonts/young-LICENSE.txt", out));
 for (const [family, name] of [["literata", "literata"], ["hanken-grotesk", "hanken"]]) {
   for (const part of ["latin", "latin-ext"]) {
     await cp(new URL(`@fontsource-variable/${family}/files/${family}-${part}-wght-normal.woff2`, modules), new URL(`fonts/${name}-${part}.woff2`, out));

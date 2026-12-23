@@ -8,15 +8,15 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="theme-color" content="#1d3fbb">
-<link rel="preload" href="fonts/hanken-latin.woff2" as="font" type="font/woff2" crossorigin>
+<meta name="theme-color" content="#fbefee">
+<link rel="preload" href="fonts/young.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/literata-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 <script src="app.js" type="module"></script>
 </head>
 <body>
 <header class="top">
-  <button class="brand" id="home" type="button"><img src="icon.svg" alt="" width="26" height="26"><span>Aloud</span></button>
+  <button class="brand" id="home" type="button"><img src="icon.svg" alt="" width="34" height="34"><span>Aloud</span></button>
   <div class="bar" id="bar" hidden>
     <button class="icon" id="back-page" type="button" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M14.5 5.5 8 12l6.5 6.5"/></svg></button>
     <button class="icon" id="forward-page" type="button" aria-label="Forward"><svg viewBox="0 0 24 24"><path d="M9.5 5.5 16 12l-6.5 6.5"/></svg></button>
@@ -36,25 +36,30 @@
         </div></div>
       <div class="look-row" id="width-row"><span id="width-name">Page width</span>
         <div class="choice" role="group" aria-labelledby="width-name" data-look="width"><button type="button" value="full">Full</button><button type="button" value="narrow">Narrow</button></div></div>
-      <div class="look-row"><span id="theme-name">Colours</span>
-        <div class="choice" role="group" aria-labelledby="theme-name" data-look="theme"><button type="button" value="auto">Auto</button><button type="button" value="light">Light</button><button type="button" value="dark">Dark</button></div></div>
+      <div class="look-row"><span id="theme-name">Sky</span>
+        <div class="choice" role="group" aria-labelledby="theme-name" data-look="theme"><button type="button" value="auto">Moving</button><button type="button" value="light">Day</button><button type="button" value="dark">Night</button></div></div>
     </div>
   </div>
 </header>
 
 <main id="start" class="start" hidden>
-  <section class="hero">
+  <section class="scene" id="scene">
+    <div class="stars" aria-hidden="true"></div>
+    <div class="sun" id="sun" role="slider" tabindex="0" aria-label="Time of day" aria-valuemin="0" aria-valuemax="100"></div>
+    <svg class="hills" id="hills" role="img" aria-label="Hills made of the first lines of Alice’s Adventures in Wonderland"></svg>
     <div class="intro">
       <h1>Listen to anything you can read</h1>
-      <p>Open a website, or type a topic to find it on Wikipedia. Then click any sentence to hear it from there.</p>
-      <form class="browse" id="browse-form" role="search">
-        <input id="browse-input" type="text" inputmode="url" enterkeyhint="go" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Web address, or words to look up on Wikipedia" placeholder="Website or topic" autofocus>
-        <button class="primary" type="submit">Open</button>
+      <form id="form" class="ask">
+        <label class="hidden" for="input">A website, a topic or some text</label>
+        <textarea id="input" rows="1" dir="auto" enterkeyhint="go" placeholder="Website, topic or your own text" autofocus></textarea>
+        <div class="ask-row">
+          <button class="plain" id="pick" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"/></svg>Open a file</button>
+          <button class="primary" id="go" type="submit">Listen</button>
+        </div>
       </form>
-    </div>
-    <div class="sample">
-      <p class="sample-text" id="sample" lang="en"></p>
-      <div class="sample-foot"><svg class="bars" id="bars" aria-hidden="true"></svg><button id="sample-play" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 4.5v15L20 12z"/></svg>Hear this page</button></div>
+      <input id="file" type="file" hidden accept=".pdf,.docx,.epub,.txt,.md,.markdown,.html,.htm">
+      <p class="problem" id="problem" role="alert" hidden></p>
+      <button class="hear" id="sample-play" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 4.5v15L20 12z"/></svg>Hear the hills</button>
     </div>
   </section>
 
@@ -63,21 +68,9 @@
     <div class="places"><button class="place" id="resume" type="button" hidden></button><div id="sites"></div></div>
   </section>
 
-  <section class="band own">
-    <form id="form">
-      <h2><label for="input">Paste your own text</label></h2>
-      <textarea id="input" rows="6" dir="auto" placeholder="Paste some text"></textarea>
-      <div class="own-row"><p class="problem" id="problem" role="alert" hidden></p><button class="primary" id="go" type="submit">Listen</button></div>
-    </form>
-    <div class="file">
-      <h2>Open a file</h2>
-      <button class="file-drop" id="pick" type="button">
-        <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M12 5h16l9 9v29H12z"/><path d="M28 5v9h9M19 25v6M24.5 21v14M30 25v6"/></svg>
-        <span><strong>Choose a file</strong><span class="drop-help"> or drop it anywhere on this page</span></span>
-        <span class="fine">PDF, Word, EPUB, web page or text</span>
-      </button>
-    </div>
-    <input id="file" type="file" hidden accept=".pdf,.docx,.epub,.txt,.md,.markdown,.html,.htm">
+  <section class="band idea">
+    <h2>Every text is a day</h2>
+    <p>You set out at sunrise. The hills ahead are your own text, higher where the sentences are longer, and the sun crosses them as you listen. When the stars come out, you have reached the end.</p>
   </section>
 
   <section class="band windows" id="windows">
@@ -88,7 +81,7 @@
   </section>
 
   <footer class="band notes">
-    <div class="bookmark-help"><h2>Hear the page you are on</h2><p id="bookmark-help">Drag this button to your bookmarks bar, then click it on any website.</p><a class="quiet bookmark" id="bookmark" href="#">Listen to this page</a></div>
+    <div class="bookmark-help"><h2>Hear the page you are on</h2><p id="bookmark-help">Drag this button to your bookmarks bar, then click it on any website.</p><a class="bookmark" id="bookmark" href="#">Listen to this page</a></div>
     <div class="share-help"><h2>Share to Aloud</h2><p>On Android, install this site from the browser menu and Aloud appears when you share a page.</p></div>
     <div><h2>What stays private</h2><p>Files and pasted text stay on your device, unless you choose a voice marked online. Web pages are fetched through <a href="https://jina.ai/reader" rel="noreferrer">Jina Reader</a>, which sees their addresses.</p></div>
   </footer>
@@ -106,8 +99,13 @@
 </main>
 
 <section id="player" class="player" aria-label="Player" hidden>
+  <div class="strip" id="strip" role="slider" tabindex="0" aria-label="Position in the text" aria-valuemin="1">
+    <div class="stars" aria-hidden="true"></div>
+    <div class="sun" id="strip-sun"></div>
+    <svg id="horizon" aria-hidden="true"></svg>
+  </div>
+  <div class="ground">
   <p class="notice" id="notice" role="status" hidden></p>
-  <canvas id="strip" class="strip" role="slider" tabindex="0" aria-label="Position in the text" aria-valuemin="1"></canvas>
   <div class="controls">
     <div class="transport">
       <button class="icon" id="back" type="button" aria-label="Previous sentence"><svg viewBox="0 0 24 24"><path d="M7 5v14M19 5.5v13L9.5 12z"/></svg></button>
@@ -133,6 +131,7 @@
   <div class="foot">
     <p class="privacy" id="privacy"></p>
     <label class="privacy" id="gpu-row" hidden><input type="checkbox" id="gpu"> Use the graphics chip (faster, experimental)</label>
+  </div>
   </div>
 </section>
 

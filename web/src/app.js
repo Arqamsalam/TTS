@@ -1,6 +1,7 @@
 import { ExtractError, fetchPage, fromFile, fromHtml, fromText } from "./extract.js";
 import { mp3Writer, wav } from "./sound.js";
 import * as voices from "./voices.js";
+import * as scene from "./scene.js";
 import * as web from "./webpage.js";
 
 const $ = (id) => document.getElementById(id);
@@ -44,16 +45,15 @@ function explain(error) {
   return error instanceof ExtractError ? error.message : "Something went wrong while opening that. Try pasting the text instead.";
 }
 
-async function openText(read, keep = true) {
+async function openText(read) {
   $("problem").hidden = true;
   $("go").disabled = $("pick").disabled = true;
   try {
     const opened = await read();
     trip++;
-    history.pushState({}, "", keep ? "./?last" : "./?sample");
-    if (keep) store.set("last", { doc: opened });
+    history.pushState({}, "", "./?last");
+    store.set("last", { doc: opened });
     showReader(opened);
-    return true;
   } catch (error) {
     showStart();
     $("problem").textContent = explain(error);
@@ -67,51 +67,48 @@ function openFile(file) {
   if (file) openText(() => fromFile(file));
 }
 
-// A page to try at once, from the first chapter of a book about books.
+// The hills of the start page: the opening of a book about books, read where it stands.
 const SAMPLE = [
   "Alice was beginning to get very tired of sitting by her sister on the bank, and of having nothing to do.",
   "Once or twice she had peeped into the book her sister was reading, but it had no pictures or conversations in it.",
   "\u201cAnd what is the use of a book,\u201d thought Alice, \u201cwithout pictures or conversations?\u201d",
+  "So she was considering in her own mind, whether the pleasure of making a daisy-chain would be worth the trouble of getting up and picking the daisies, when suddenly a White Rabbit with pink eyes ran close by her.",
 ];
-const sampleDoc = async () => ({ ...await fromText(SAMPLE.join(" "), "Alice\u2019s Adventures in Wonderland"), source: "sample" });
-SAMPLE.forEach((text, i) => {
-  const span = document.createElement("span");
-  span.textContent = text;
-  if (i === 1) span.className = "on";
-  span.addEventListener("click", () => playSample(text));
-  $("sample").append(span, " ");
-});
-async function playSample(text) {
-  if (await openText(sampleDoc, false)) play(Math.max(0, sentences.findIndex((s) => s.text.startsWith(text.slice(0, 20)))));
+function playSample(index) {
+  if (!doc) {
+    trip++;
+    sentences = SAMPLE.map((text, i) => ({ text, block: i, hill: true }));
+    document.body.classList.add("sampling");
+    begin({ title: "Alice\u2019s Adventures in Wonderland", source: "sample", language: "en", rtl: false }, index, false);
+  }
+  play(index);
 }
-$("sample-play").addEventListener("click", () => playSample(SAMPLE[0]));
-// One bar per word, as tall as the word is long; the words already heard are lit.
-{
-  const words = SAMPLE.join(" ").split(" ");
-  const heard = SAMPLE[0].split(" ").length + 6;
-  $("bars").setAttribute("viewBox", `0 0 ${words.length * 6} 40`);
-  $("bars").setAttribute("preserveAspectRatio", "none");
-  words.forEach((word, i) => {
-    const bar = document.createElementNS("http://www.w3.org/2000/svg", "rect");
-    const tall = Math.min(40, 5 + word.length * 3.6);
-    for (const [name, value] of Object.entries({ x: i * 6, y: (40 - tall) / 2, width: 2.6, height: tall })) bar.setAttribute(name, value);
-    if (i < heard) bar.setAttribute("class", "heard");
-    $("bars").append(bar);
-  });
+$("sample-play").addEventListener("click", () => playSample(0));
+let screenHeight = 0;
+function drawHills() {
+  screenHeight = scene.drawHills($("hills"), SAMPLE, playSample);
+  if (doc?.source === "sample") lightHills();
+  placeSun();
+}
+function lightHills() {
+  $("hills").querySelectorAll("tspan").forEach((run) => run.classList.toggle("on", Number(run.dataset.i) === current));
 }
 
 $("form").addEventListener("submit", (event) => {
   event.preventDefault();
   const text = $("input").value.trim();
   if (!text) return $("input").focus();
-  const url = asLink(text);
-  if (url) visit(url);
+  // A few words with no full stop are something to look up. Anything longer is something to read.
+  if (asLink(text) || (text.split(/\s+/).length <= 6 && !/[\n.!?\u061f\u3002]/.test(text))) typed(text);
   else openText(() => fromText(text));
 });
 $("input").addEventListener("keydown", (event) => {
-  const send = event.key === "Enter" && (event.ctrlKey || event.metaKey || asLink($("input").value.trim()));
+  const long = $("input").value.includes("\n");
+  const send = event.key === "Enter" && !event.shiftKey && (!long || event.ctrlKey || event.metaKey);
   if (send && !event.isComposing) { event.preventDefault(); $("form").requestSubmit(); }
 });
+const fitInput = () => { $("input").style.height = "auto"; $("input").style.height = `${Math.min(220, $("input").scrollHeight)}px`; };
+$("input").addEventListener("input", fitInput);
 $("pick").addEventListener("click", () => $("file").click());
 $("file").addEventListener("change", () => { openFile($("file").files[0]); $("file").value = ""; });
 
@@ -268,7 +265,6 @@ function remember(url, title) {
   store.set("sites", [{ url, title: title || hostname }, ...sites].slice(0, 6));
 }
 
-$("browse-form").addEventListener("submit", (event) => { event.preventDefault(); typed($("browse-input").value); });
 $("address-form").addEventListener("submit", (event) => { event.preventDefault(); typed($("address").value); });
 $("address").addEventListener("focus", () => {
   $("address").value = new URLSearchParams(location.search).get("url") ?? "";
@@ -298,7 +294,6 @@ function route() {
   const last = store.get("last");
   trip++;
   if (/^https?:/i.test(url ?? "")) browse(url);
-  else if (new URLSearchParams(location.search).has("sample")) sampleDoc().then(showReader);
   else if (new URLSearchParams(location.search).has("last") && last?.doc) showReader(last.doc, store.get("position") ?? 0);
   else showStart();
 }
@@ -307,6 +302,7 @@ addEventListener("popstate", route);
 // --- the page being read ---------------------------------------------------
 
 function setView(view) {
+  document.body.classList.remove("sampling");
   $("start").hidden = view !== "start";
   $("reader").hidden = view !== "reader";
   $("web").hidden = view !== "web";
@@ -325,7 +321,9 @@ function showStart() {
   doc = null;
   setView("start");
   $("player").hidden = true;
-  $("browse-input").value = "";
+  $("input").value = "";
+  fitInput();
+  setTime(scene.timeNow());
   document.title = "Aloud";
   const saved = store.get("last");
   $("resume").hidden = !saved?.doc;
@@ -340,6 +338,7 @@ function showStart() {
   }));
   $("again").hidden = !$("sites").children.length && $("resume").hidden;
   scrollTo(0, 0);
+  drawHills();
 }
 
 function label(button, title, from) {
@@ -435,13 +434,18 @@ function mark(scroll = true) {
     if (scroll && (box.top < 50 || box.bottom > win.innerHeight - 30)) {
       win.scrollBy({ top: box.top - win.innerHeight * 0.3, behavior: calm ? "auto" : "smooth" });
     }
-  } else {
+  } else if (el) {
     document.querySelector(".s.on")?.classList.remove("on");
     el.classList.add("on");
     const links = [...$("contents").children];
     const here = links.findLast((link) => Number(link.dataset.first) <= current);
     links.forEach((link) => link.toggleAttribute("aria-current", link === here));
     if (!doc.source) store.set("position", current);
+  } else {
+    lightHills();
+    const lit = [...$("hills").querySelectorAll(".on")].map((run) => run.getBoundingClientRect());
+    const over = Math.max(0, ...lit.map((box) => box.bottom)) - (innerHeight - $("player").offsetHeight - 24);
+    if (over > 0) scrollBy({ top: over, behavior: calm ? "auto" : "smooth" });
   }
   if (scroll && el) {
     const box = el.getBoundingClientRect();
@@ -454,7 +458,7 @@ function mark(scroll = true) {
   strip.setAttribute("aria-valuemax", sentences.length);
   strip.setAttribute("aria-valuenow", current + 1);
   strip.setAttribute("aria-valuetext", `Sentence ${current + 1} of ${sentences.length}`);
-  drawStrip();
+  showPlace();
   showTimeLeft();
 }
 
@@ -466,43 +470,73 @@ function showTimeLeft() {
     : `${Math.floor(minutes / 60)} h ${Math.round(minutes % 60)} min left`;
 }
 
-// --- the strip: one bar per sentence, as tall as the sentence is long ---------
+// --- the day -----------------------------------------------------------------------
 
-function drawStrip() {
-  const canvas = $("strip");
-  const { clientWidth: width, clientHeight: height } = canvas;
-  if (!width || !sentences.length) return;
-  const scale = devicePixelRatio || 1;
-  canvas.width = width * scale;
-  canvas.height = height * scale;
-  const g = canvas.getContext("2d");
-  g.scale(scale, scale);
-  const style = getComputedStyle(canvas);
-  const probe = (name) => { canvas.style.color = `var(${name})`; const c = style.color; canvas.style.color = ""; return c; };
-  const [heard, ahead] = [probe("--blue"), probe("--line")];
-  const bars = Math.floor(width / 6);
-  const n = sentences.length;
-  const peak = Math.max(...sentences.map((s) => s.text.length).slice(0, 5000));
-  const first = Math.floor((current * bars) / n);
-  const last = Math.max(first, Math.ceil(((current + 1) * bars) / n) - 1);
-  for (let b = 0; b < bars; b++) {
-    const from = Math.floor((b * n) / bars);
-    let share;
-    if (n >= bars) { // several sentences to a bar: the longest decides
-      const to = Math.floor(((b + 1) * n) / bars);
-      share = Math.max(...sentences.slice(from, Math.max(from + 1, to)).map((s) => s.text.length)) / peak;
-    } else { // several bars to a sentence: its words decide
-      const words = sentences[from].text.split(" ");
-      share = words[Math.floor(((b * n) / bars - from) * words.length)].length / 11;
-    }
-    const tall = Math.max(4, Math.min(1, share) * height);
-    g.fillStyle = b <= last ? heard : ahead;
-    g.globalAlpha = b < first ? 0.4 : 1;
-    g.fillRect(doc.rtl ? width - b * 6 - 3 : b * 6, (height - tall) / 2, 3, tall);
+let time = 0; // 0 is sunrise, 1 is the middle of the night
+let walk = () => {};
+
+function setTime(to) {
+  time = to;
+  const sky = look.theme === "light" ? "morning" : look.theme === "dark" ? "night" : scene.skyAt(time);
+  if (document.documentElement.dataset.sky !== sky) {
+    document.documentElement.dataset.sky = sky;
+    document.querySelector("meta[name=theme-color]").content = scene.PAGES[sky];
   }
+  placeSun();
+}
+
+/** On the start page the sun sails over the hills beside the words; on a phone, below them. */
+function placeSun() {
+  const width = $("scene").clientWidth;
+  const height = screenHeight;
+  if (!width || !height) return;
+  const [from, to] = width > 900 ? [0.56, 0.93] : [0.56, 0.88];
+  const [top, low] = width > 900 ? [0.2, 0.62] : [0.5, 0.62];
+  const high = scene.skyAt(time) === "night" ? 0.85 : Math.sin(Math.PI * Math.min(1, time / 0.9));
+  $("sun").style.transform = `translate(${width * (from + (to - from) * time)}px, ${height * (low - (low - top) * high)}px)`;
+  $("sun").setAttribute("aria-valuenow", Math.round(time * 100));
+  $("sun").setAttribute("aria-valuetext", scene.skyAt(time));
+}
+
+function dragSun(event) {
+  const width = $("scene").clientWidth;
+  const [from, to] = width > 900 ? [0.56, 0.93] : [0.56, 0.88];
+  const share = (event.clientX - $("scene").getBoundingClientRect().left) / $("scene").getBoundingClientRect().width;
+  setTime(Math.max(0, Math.min(1, (share - from) / (to - from))));
+}
+$("sun").addEventListener("pointerdown", (event) => {
+  event.preventDefault();
+  $("sun").focus({ preventScroll: true });
+  $("sun").setPointerCapture(event.pointerId);
+  $("sun").classList.add("held");
+  $("sun").addEventListener("pointermove", dragSun);
+});
+for (const end of ["pointerup", "pointercancel"]) {
+  $("sun").addEventListener(end, () => { $("sun").classList.remove("held"); $("sun").removeEventListener("pointermove", dragSun); });
+}
+$("sun").addEventListener("keydown", (event) => {
+  const by = { ArrowRight: 0.05, ArrowUp: 0.05, ArrowLeft: -0.05, ArrowDown: -0.05 }[event.key];
+  if (by) { event.preventDefault(); event.stopPropagation(); setTime(Math.max(0, Math.min(1, time + by))); }
+});
+new ResizeObserver(drawHills).observe($("scene"));
+document.fonts.ready.then(drawHills);
+
+/** Put the player's sun over the sentence being read, and let the day move on. */
+function showPlace(dragged) {
+  const share = dragged ?? (current + 0.5) / sentences.length;
+  walk(share);
+  const x = doc.rtl ? 1 - share : share;
+  const night = scene.skyAt(share) === "night";
+  $("strip-sun").style.left = `${x * 100}%`;
+  $("strip-sun").style.top = `${night ? 26 : 50 - 30 * Math.sin(Math.PI * Math.min(1, share / 0.9))}%`;
+  setTime(dragged ?? (sentences.length > 1 ? current / (sentences.length - 1) : 0.4));
+}
+function drawStrip() {
+  if (!sentences.length || !doc) return;
+  walk = scene.drawHorizon($("horizon"), sentences.map((s) => s.text.length), doc.rtl) ?? walk;
+  showPlace();
 }
 new ResizeObserver(drawStrip).observe($("strip"));
-matchMedia("(prefers-color-scheme: dark)").addEventListener("change", drawStrip);
 
 // --- text size, page width and colours -------------------------------------------
 
@@ -514,8 +548,8 @@ function applyLook() {
   const root = document.documentElement;
   root.style.setProperty("--size", look.size);
   root.dataset.width = look.width;
-  root.dataset.theme = look.theme;
   if (win) win.document.documentElement.style.zoom = look.size;
+  setTime(time);
   $("size").textContent = `${Math.round(look.size * 100)}%`;
   $("smaller").disabled = look.size === SIZES[0];
   $("larger").disabled = look.size === SIZES.at(-1);
@@ -546,13 +580,28 @@ addEventListener("keydown", (event) => {
 });
 applyLook();
 
-$("strip").addEventListener("click", (event) => {
+const shareAt = (event) => {
   const box = $("strip").getBoundingClientRect();
-  let share = (event.clientX - box.left) / box.width;
-  if (doc.rtl) share = 1 - share;
-  const at = Math.min(sentences.length - 1, Math.floor(share * sentences.length));
+  const share = Math.max(0, Math.min(0.9999, (event.clientX - box.left) / box.width));
+  return doc.rtl ? 1 - share : share;
+};
+const dragStrip = (event) => showPlace(shareAt(event));
+$("strip").addEventListener("pointerdown", (event) => {
+  $("strip").setPointerCapture(event.pointerId);
+  $("strip").classList.add("held");
+  dragStrip(event);
+  $("strip").addEventListener("pointermove", dragStrip);
+});
+$("strip").addEventListener("pointercancel", () => endDrag());
+$("strip").addEventListener("pointerup", (event) => {
+  endDrag();
+  const at = Math.min(sentences.length - 1, Math.floor(shareAt(event) * sentences.length));
   go(sentences[at].aside ? following(at) ?? at : at); // not into a menu
 });
+function endDrag() {
+  $("strip").classList.remove("held");
+  $("strip").removeEventListener("pointermove", dragStrip);
+}
 $("strip").addEventListener("keydown", (event) => {
   const moves = { ArrowRight: doc.rtl ? -1 : 1, ArrowLeft: doc.rtl ? 1 : -1, ArrowUp: 1, ArrowDown: -1, PageUp: 10, PageDown: -10 };
   const target = event.key === "Home" ? 0 : event.key === "End" ? sentences.length - 1

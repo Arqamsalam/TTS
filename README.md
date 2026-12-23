@@ -32,8 +32,12 @@ Type an address, or a few words to look them up on Wikipedia. The page opens ins
 Click any text to hear it from there. Click a link to go to the next page; if something was being read, reading
 carries on there. Back and forward work, and **Text only** shows just the article, across the whole width.
 
-**Text size**, at the top right, makes the text larger or smaller, sets a full or narrow page, and switches between
-light and dark. Aloud remembers it.
+**Text size**, at the top right, makes the text larger or smaller, sets a full or narrow page, and sets the sky.
+Aloud remembers it.
+
+**Every text is a day.** The colours move from sunrise to starlight as the text goes on. The hills in the player are
+drawn from the text, higher where sentences are longer, and the sun marks the place; drag it to move. To keep one look,
+set the sky to Day or Night. The start page follows the clock.
 
 Pages are shown with their scripts removed, which keeps visitors safe but means that signing in, videos, and
 sites that work like apps do not function. General web search is not included.
