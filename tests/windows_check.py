@@ -22,6 +22,7 @@ if sys.argv[1]: box.tag_add("sel", "1.0", "end-1c")
 root.after(300, box.focus_force); root.mainloop()
 """
 results = []
+sys.stdout.reconfigure(encoding="utf-8")
 
 
 def check(name: str, good: bool, detail="") -> None:
