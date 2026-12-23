@@ -14,33 +14,53 @@
 </head>
 <body>
 <header class="top">
-  <button class="brand" id="home" type="button"><img src="icon.svg" alt="" width="26" height="26">Aloud</button>
-  <button class="quiet" id="new" type="button" hidden>Open something else</button>
+  <button class="brand" id="home" type="button"><img src="icon.svg" alt="" width="26" height="26"><span>Aloud</span></button>
+  <div class="bar" id="bar" hidden>
+    <button class="icon" id="back-page" type="button" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M14.5 5.5 8 12l6.5 6.5"/></svg></button>
+    <button class="icon" id="forward-page" type="button" aria-label="Forward"><svg viewBox="0 0 24 24"><path d="M9.5 5.5 16 12l-6.5 6.5"/></svg></button>
+    <form class="address" id="address-form" role="search">
+      <input id="address" type="text" inputmode="url" enterkeyhint="go" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Web address, or words to look up on Wikipedia" placeholder="Web address, or words to look up on Wikipedia">
+    </form>
+    <button class="quiet" id="reader-toggle" type="button" aria-pressed="false">Text only</button>
+  </div>
 </header>
 
 <main id="start" class="start">
   <h1>Listen to anything you can read</h1>
+  <form class="browse" id="browse-form" role="search">
+    <input id="browse-input" type="text" inputmode="url" enterkeyhint="go" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Web address, or words to look up on Wikipedia" placeholder="Web address, or words to look up on Wikipedia" autofocus>
+    <button class="primary" type="submit">Go</button>
+  </form>
+  <p class="hint">Browse as usual. Click any text on a page to hear it from there; links open the next page.</p>
+  <div class="sites" id="sites-row" hidden><h2>Visited</h2><div id="sites"></div></div>
+  <h2>Or listen to your own text or file</h2>
   <form id="form" class="intake">
-    <label class="hidden" for="input">Link or text</label>
-    <textarea id="input" rows="4" dir="auto" placeholder="Paste a link or some text" autofocus></textarea>
+    <label class="hidden" for="input">Text</label>
+    <textarea id="input" rows="3" dir="auto" placeholder="Paste some text"></textarea>
     <div class="intake-row">
       <button class="quiet" id="pick" type="button">Choose a file</button>
       <button class="primary" id="go" type="submit">Listen</button>
     </div>
   </form>
   <input id="file" type="file" hidden accept=".pdf,.docx,.epub,.txt,.md,.markdown,.html,.htm">
-  <p class="hint">You can also drop a PDF, Word file, EPUB, web page or text file anywhere on this page.</p>
+  <p class="hint">PDF, Word, EPUB, web page or text files. You can also drop one anywhere on this page.</p>
   <p class="problem" id="problem" role="alert" hidden></p>
   <button class="resume" id="resume" type="button" hidden></button>
   <div class="notes">
     <p><a class="quiet bookmark" id="bookmark" href="#">Listen to this page</a> <span class="bookmark-help" id="bookmark-help">Drag this to your bookmarks bar, then click it on any website to hear that page.</span>
     <span class="share-help">On Android, install this site from the browser menu and Aloud appears when you share a page.</span></p>
-    <p>Files and pasted text stay on your device, unless you choose a voice marked online. Links are opened through <a href="https://jina.ai/reader" rel="noreferrer">Jina Reader</a>, which sees the address.</p>
+    <p>Files and pasted text stay on your device, unless you choose a voice marked online. Web pages are fetched through <a href="https://jina.ai/reader" rel="noreferrer">Jina Reader</a>, which sees their addresses.</p>
   </div>
 </main>
 
 <main id="reader" class="reader" hidden>
   <article id="article"></article>
+</main>
+
+<main id="web" class="web" hidden>
+  <iframe id="frame" title="Web page" referrerpolicy="no-referrer"></iframe>
+  <p class="loading" id="loading" role="status" hidden>Opening the page…</p>
+  <div class="page-problem" id="page-problem" role="alert" hidden><p></p><button class="quiet" id="retry" type="button">Try again</button></div>
 </main>
 
 <section id="player" class="player" aria-label="Player" hidden>
@@ -55,6 +75,7 @@
       </button>
       <button class="icon" id="next" type="button" aria-label="Next sentence"><svg viewBox="0 0 24 24"><path d="M17 5v14M5 5.5v13l9.5-6.5z"/></svg></button>
       <span class="left" id="left"></span>
+      <button class="quiet options" id="options" type="button" aria-expanded="false">Voice</button>
     </div>
     <div class="settings">
       <label class="field">Language <select id="language"></select></label>

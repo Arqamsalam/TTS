@@ -21,34 +21,46 @@ function isRealEnd(text, mark, start, end) {
   return !ABBREVIATIONS.has(word.toLowerCase()) || CAN_END.has(word.toLowerCase());
 }
 
-/** Break overlong text at the last comma-like mark, or space, that fits. */
-export function shorten(text, limit = MAX_SENTENCE) {
-  const parts = [];
-  while (text.length > limit) {
-    const window = text.slice(0, limit);
-    let cut = Math.max(...[", ", "; ", ": ", " – ", " — ", "، ", "؛ ", "，", "、"].map((m) => window.lastIndexOf(m)));
+const PAUSES = /[,;:،؛] | [–—] |[，、]/g;
+
+/** Cut a stretch of text, given by position, at the last comma-like mark or space that fits. */
+function cutSpan(text, start, end, limit) {
+  const spans = [];
+  while (end - start > limit) {
+    const window = text.slice(start, start + limit).replace(/\s/g, " ");
+    let cut = Math.max(-1, ...[...window.matchAll(PAUSES)].map((m) => m.index));
     if (cut < limit / 3) cut = window.lastIndexOf(" ");
     cut = cut > 0 ? cut + 1 : limit;
-    parts.push(text.slice(0, cut).trim());
-    text = text.slice(cut).trim();
+    spans.push([start, start + cut]);
+    start += cut;
   }
-  if (text) parts.push(text);
-  return parts;
+  spans.push([start, end]);
+  return spans.map(([from, to]) => {
+    while (from < to && /\s/.test(text[from])) from++;
+    while (to > from && /\s/.test(text[to - 1])) to--;
+    return [from, to];
+  }).filter(([from, to]) => to > from);
 }
 
-export function splitSentences(text) {
-  text = clean(text);
-  const sentences = [];
+export const shorten = (text, limit = MAX_SENTENCE) => cutSpan(text, 0, text.length, limit).map(([a, b]) => text.slice(a, b));
+
+/** Where each sentence begins and ends. */
+export function sentenceSpans(text) {
+  const spans = [];
   let start = 0;
   for (const match of text.matchAll(END)) {
     const end = match.index + match[0].length;
     if (isRealEnd(text, match[0], match.index, end)) {
-      sentences.push(text.slice(start, end).trim());
+      spans.push(...cutSpan(text, start, end, MAX_SENTENCE));
       start = end;
     }
   }
-  sentences.push(text.slice(start).trim());
-  return sentences.filter(Boolean).flatMap((s) => shorten(s));
+  return [...spans, ...cutSpan(text, start, text.length, MAX_SENTENCE)];
+}
+
+export function splitSentences(text) {
+  text = clean(text);
+  return sentenceSpans(text).map(([a, b]) => text.slice(a, b));
 }
 
 export const isSpeakable = (text) => /[\p{L}\p{N}]/u.test(text);

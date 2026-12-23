@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { strToU8, zipSync } from "fflate";
 import { DOMParser } from "linkedom";
-import { ExtractError, fromFile, fromHtml, fromText, fromUrl, joinLines, readElements, withoutPageEdges, withoutSources } from "../src/extract.js";
+import { ExtractError, fromFile, fromHtml, fromText, fetchPage, joinLines, readElements, withoutPageEdges, withoutSources } from "../src/extract.js";
 
 globalThis.DOMParser = DOMParser;
 const sentences = (doc) => doc.blocks.flatMap((b) => b.sentences);
@@ -78,8 +78,10 @@ test("bad files explain themselves", async () => {
 test("links", async (t) => {
   const answers = [];
   t.mock.method(globalThis, "fetch", async (url, { headers }) => { answers.push([url, headers["x-respond-with"]]); return new Response("Title: A paper\n\nURL Source: x\n\nMarkdown Content:\nIt was good.\n"); });
-  const doc = await fromUrl("https://x.org/a.pdf");
+  const { doc } = await fetchPage("https://x.org/a.pdf");
   assert.deepEqual([doc.title, sentences(doc), answers], ["A paper", ["It was good."], [["https://r.jina.ai/https://x.org/a.pdf", undefined]]]);
   t.mock.method(globalThis, "fetch", async () => new Response("", { status: 429 }));
-  await assert.rejects(fromUrl("https://x.org/"), /Too many links/);
+  await assert.rejects(fetchPage("https://x.org/"), /Too many links/);
+  t.mock.method(globalThis, "fetch", async () => new Response("<html><p>Hi</p></html>"));
+  assert.deepEqual(await fetchPage("https://x.org/"), { html: "<html><p>Hi</p></html>" });
 });

@@ -1,6 +1,6 @@
 # Aloud
 
-Paste a link, open a file or type some text, and listen to it.
+Browse the web, open a file or paste some text, and listen to it.
 
 **The website: https://arqamsalam.github.io/TTS/**
 
@@ -26,11 +26,21 @@ Press **Save**. The address above works a minute or two later, and every push to
 
 Computers start with Kokoro for English and phones with their own voices. MP3s can be made with Kokoro and Supertonic.
 
+## Browsing
+
+Type an address, or a few words to look them up on Wikipedia. The page opens inside Aloud with its own look.
+Click any text to hear it from there. Click a link to go to the next page; if something was being read, reading
+carries on there. Back and forward work, and **Text only** shows just the article.
+
+Pages are shown with their scripts removed, which keeps visitors safe but means that signing in, videos, and
+sites that work like apps do not function. General web search is not included.
+
 ## Good to know
 
-- Links are opened through [Jina Reader](https://jina.ai/reader), because browsers may not read other sites directly.
-  It sees the address, and allows about 20 requests a minute per visitor.
+- Web pages are fetched through [Jina Reader](https://jina.ai/reader), because browsers may not read other sites directly.
+  It sees the addresses, and allows about 20 requests a minute per visitor.
 - Pages behind a login cannot be opened. Paste the text instead.
+- Pictures and styles of a page come straight from that website, so it can see that they were loaded.
 - Scanned PDFs (pictures of pages) have no text to read yet.
 
 ## Changing the website

@@ -1,13 +1,14 @@
-import { ExtractError, fromFile, fromText, fromUrl } from "./extract.js";
+import { ExtractError, fetchPage, fromFile, fromHtml, fromText } from "./extract.js";
 import { mp3Writer, wav } from "./sound.js";
 import * as voices from "./voices.js";
+import * as web from "./webpage.js";
 
 const $ = (id) => document.getElementById(id);
 const AHEAD = 3; // sentences prepared while the current one plays
 const CHARS_PER_SECOND = 15;
 
 let doc = null;
-let sentences = []; // { text, block, el }
+let sentences = []; // { text, block, aside, and either el (reader) or range (web page) }
 let current = 0;
 let playing = false;
 let turn = 0; // goes up whenever what should be playing changes
@@ -38,26 +39,31 @@ function asLink(text) {
   return /^[\w-]+(\.[\w-]+)*\.[a-z]{2,}([/?#:]\S*)?$/i.test(text) ? `https://${text}` : null;
 }
 
-async function open(read) {
+function explain(error) {
+  if (!(error instanceof ExtractError)) console.error(error);
+  return error instanceof ExtractError ? error.message : "Something went wrong while opening that. Try pasting the text instead.";
+}
+
+async function openText(read) {
   $("problem").hidden = true;
   $("go").disabled = $("pick").disabled = true;
-  $("go").textContent = "Opening…";
   try {
-    show(await read());
+    const opened = await read();
+    trip++;
+    history.pushState({ text: true }, "", "./");
+    store.set("last", { doc: opened });
+    showReader(opened);
   } catch (error) {
-    console.error(error);
     showStart();
-    $("problem").textContent = error instanceof ExtractError ? error.message
-      : "Something went wrong while opening that. Try pasting the text instead.";
+    $("problem").textContent = explain(error);
     $("problem").hidden = false;
   } finally {
     $("go").disabled = $("pick").disabled = false;
-    $("go").textContent = "Listen";
   }
 }
 
 function openFile(file) {
-  if (file) open(() => fromFile(file));
+  if (file) openText(() => fromFile(file));
 }
 
 $("form").addEventListener("submit", (event) => {
@@ -65,7 +71,8 @@ $("form").addEventListener("submit", (event) => {
   const text = $("input").value.trim();
   if (!text) return $("input").focus();
   const url = asLink(text);
-  open(() => (url ? fromUrl(url) : fromText(text)));
+  if (url) visit(url);
+  else openText(() => fromText(text));
 });
 $("input").addEventListener("keydown", (event) => {
   const send = event.key === "Enter" && (event.ctrlKey || event.metaKey || asLink($("input").value.trim()));
@@ -87,21 +94,211 @@ addEventListener("drop", (e) => {
   openFile(e.dataTransfer.files[0]);
 });
 
+// --- browsing the web --------------------------------------------------------
+
+const pages = new Map(); // address -> { html } or { doc }, so that going back is instant
+const places = new Map(); // address -> the sentence reached there
+let trip = 0; // goes up with every page asked for, so that late answers are ignored
+let win = null; // the window of the web page on show, or null
+
+const frame = $("frame");
+// Safari ignores clicks inside a frame that may not run scripts. There the page's own rule against
+// scripts (see tidy) does that work alone.
+const isSafari = /AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Edg\//.test(navigator.userAgent);
+frame.setAttribute("sandbox", `allow-same-origin allow-forms${isSafari ? " allow-scripts" : ""}`);
+
+const short = (url) => (url ?? "").replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
+const addressOf = (url) => `./?url=${encodeURIComponent(url)}`;
+
+/** Go to a page as a browser would. If something was being read, reading carries on there. */
+function visit(url) {
+  try { url = new URL(url).href; } catch { return notice("That does not look like a web address."); }
+  history.pushState({}, "", addressOf(url));
+  browse(url, playing);
+}
+
+function typed(text) {
+  text = text.trim();
+  if (!text) return;
+  const url = asLink(text);
+  visit(url ?? `https://${($("language").value || navigator.language || "en").split("-")[0]}.wikipedia.org/w/index.php?search=${encodeURIComponent(text)}`);
+}
+
+async function browse(url, andPlay = false) {
+  const mine = ++trip;
+  pause();
+  forgetClips();
+  setView("web");
+  win = null;
+  missedRanges = [];
+  doc = null;
+  sentences = [];
+  $("player").hidden = true;
+  $("address").value = short(url);
+  $("address").blur();
+  $("loading").hidden = false;
+  $("page-problem").hidden = true;
+  const key = url.replace(/#.*/, "");
+  try {
+    const page = pages.get(key) ?? await fetchPage(key);
+    if (mine !== trip) return;
+    pages.set(key, page);
+    if (pages.size > 30) pages.delete(pages.keys().next().value);
+    if (page.doc) return showReader(page.doc, places.get(key) ?? 0, andPlay);
+
+    const { html, title } = web.tidy(page.html, key);
+    await web.display(frame, html);
+    if (mine !== trip) return;
+    const shown = frame.contentWindow;
+    web.uncover(shown);
+    listen(shown, key);
+    $("loading").hidden = true;
+    remember(key, title);
+    const read = await web.readFrame(shown, title, key);
+    if (mine !== trip) return;
+    win = shown;
+    sentences = read.sentences;
+    const anchor = sentenceAfter(new URL(url).hash);
+    begin(read.doc, anchor ?? places.get(key) ?? read.start, anchor !== null || places.has(key));
+    if (andPlay) play(current);
+  } catch (error) {
+    if (mine !== trip) return;
+    $("page-problem").querySelector("p").textContent = explain(error);
+    $("page-problem").hidden = false;
+  } finally {
+    if (mine === trip) $("loading").hidden = true;
+  }
+}
+
+/** The first sentence at or after a "#section" on the page, or null. */
+function sentenceAfter(hash) {
+  if (hash.length < 2 || !win) return null;
+  let id = hash.slice(1);
+  try { id = decodeURIComponent(id); } catch { /* keep it as it is */ }
+  const target = win.document.getElementById(id) ?? win.document.getElementsByName(id)[0];
+  if (!target) return null;
+  target.scrollIntoView();
+  const found = sentences.findIndex(({ range }) =>
+    target.contains(range.startContainer) || target.compareDocumentPosition(range.startContainer) & 4);
+  return found < 0 ? null : found;
+}
+
+/** Clicks, searches and keys inside the web page. */
+function listen(shown, key) {
+  const page = shown.document;
+  page.addEventListener("click", (event) => {
+    const link = event.target.closest?.("a[href], area[href]");
+    if (link) {
+      event.preventDefault();
+      let url;
+      try { url = new URL(link.getAttribute("href"), page.baseURI); } catch { return; }
+      if (!/^https?:$/.test(url.protocol)) return;
+      if (url.href.replace(/#.*/, "") === key && url.hash) {
+        const found = sentenceAfter(url.hash);
+        if (found !== null) go(found);
+      } else if (event.ctrlKey || event.metaKey) window.open(addressOf(url.href));
+      else visit(url.href);
+      return;
+    }
+    if (!win || event.target.closest?.("input, textarea, select, button, summary, label") || String(shown.getSelection() ?? "").trim()) return;
+    const found = web.sentenceAt(shown, sentences, event);
+    if (found >= 0) play(found);
+  });
+  page.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const form = event.target;
+    if ((form.getAttribute("method") ?? "get").toLowerCase() !== "get") {
+      return notice("Forms that send information, such as signing in, do not work here.", 6);
+    }
+    const url = new URL(form.getAttribute("action") ?? "", page.baseURI);
+    url.search = new URLSearchParams([...new FormData(form)].filter(([, value]) => typeof value === "string"));
+    if (/^https?:$/.test(url.protocol)) visit(url.href);
+  });
+  page.addEventListener("keydown", keys);
+}
+
+function remember(url, title) {
+  const { hostname } = new URL(url);
+  const sites = (store.get("sites") ?? []).filter((s) => new URL(s.url).hostname !== hostname);
+  store.set("sites", [{ url, title: title || hostname }, ...sites].slice(0, 6));
+}
+
+$("browse-form").addEventListener("submit", (event) => { event.preventDefault(); typed($("browse-input").value); });
+$("address-form").addEventListener("submit", (event) => { event.preventDefault(); typed($("address").value); });
+$("address").addEventListener("focus", () => {
+  $("address").value = new URLSearchParams(location.search).get("url") ?? "";
+  $("address").select();
+});
+$("address").addEventListener("blur", () => { $("address").value = short(new URLSearchParams(location.search).get("url")); });
+$("back-page").addEventListener("click", () => history.back());
+$("forward-page").addEventListener("click", () => history.forward());
+$("retry").addEventListener("click", () => route());
+$("reader-toggle").addEventListener("click", async () => {
+  const url = new URLSearchParams(location.search).get("url");
+  const page = pages.get(url?.replace(/#.*/, ""));
+  if (!page?.html) return;
+  if (win === null) return browse(url);
+  const mine = ++trip;
+  try {
+    const plain = await fromHtml(page.html, url);
+    if (mine === trip) showReader(plain, 0, playing);
+  } catch (error) {
+    notice(explain(error), 6);
+  }
+});
+
+/** Show whatever the address of this tab says: a web page, the last text, or the start. */
+function route() {
+  const url = new URLSearchParams(location.search).get("url");
+  const last = store.get("last");
+  trip++;
+  if (/^https?:/i.test(url ?? "")) browse(url);
+  else if (history.state?.text && last?.doc) showReader(last.doc, store.get("position") ?? 0);
+  else showStart();
+}
+addEventListener("popstate", route);
+
 // --- the page being read ---------------------------------------------------
+
+function setView(view) {
+  $("start").hidden = view !== "start";
+  $("reader").hidden = view !== "reader";
+  $("web").hidden = view !== "web";
+  $("bar").hidden = view === "start";
+  document.body.classList.toggle("browsing", view === "web");
+  const url = new URLSearchParams(location.search).get("url");
+  $("reader-toggle").hidden = !url || view === "start" || Boolean(pages.get(url.replace(/#.*/, ""))?.doc);
+  $("reader-toggle").setAttribute("aria-pressed", String(view === "reader"));
+  if (view === "reader") $("address").value = short(url);
+  if (view !== "web") { win = null; frame.removeAttribute("srcdoc"); }
+}
 
 function showStart() {
   pause();
-  $("reader").hidden = $("player").hidden = $("new").hidden = true;
-  $("start").hidden = false;
+  doc = null;
+  setView("start");
+  $("player").hidden = true;
+  $("browse-input").value = "";
   document.title = "Aloud";
   const saved = store.get("last");
-  $("resume").hidden = !saved;
-  if (saved) $("resume").textContent = `Continue: ${saved.doc.title}`;
+  $("resume").hidden = !saved?.doc;
+  if (saved?.doc) $("resume").textContent = `Continue: ${saved.doc.title}`;
+  $("sites").replaceChildren(...(store.get("sites") ?? []).map(({ url, title }) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "quiet";
+    button.textContent = title;
+    button.title = url;
+    button.addEventListener("click", () => visit(url));
+    return button;
+  }));
+  $("sites-row").hidden = !$("sites").children.length;
 }
 
-function show(opened, position = 0) {
+function showReader(opened, position = 0, andPlay = false) {
   pause();
   forgetClips();
+  setView("reader");
   doc = opened;
   sentences = [];
   const article = $("article");
@@ -128,24 +325,21 @@ function show(opened, position = 0) {
     });
     article.append(el);
   });
-  if (/^https?:/.test(doc.source)) {
-    const link = make("a", "", new URL(doc.source).hostname);
-    Object.assign(link, { href: doc.source, target: "_blank", rel: "noreferrer" });
-    const line = make("p", "source");
-    line.append(link);
-    (article.querySelector("h1") ?? { after: (el) => article.prepend(el) }).after(line);
-  }
-
-  $("start").hidden = true;
-  $("reader").hidden = $("player").hidden = $("new").hidden = false;
-  document.title = `${doc.title} – Aloud`;
   scrollTo(0, 0);
+  begin(doc, position, position > 0);
+  if (andPlay) play(current);
+}
+
+/** Get the player ready for the sentences now on show. */
+function begin(opened, position, scroll) {
+  doc = opened;
+  $("player").hidden = false;
+  document.title = `${doc.title} – Aloud`;
   notice("");
   listLanguages();
   chooseLanguage(doc.language);
   current = Math.min(position, sentences.length - 1);
-  store.set("last", { doc, position: current });
-  mark(position > 0);
+  mark(scroll);
   prepare(current);
 }
 
@@ -153,23 +347,34 @@ $("article").addEventListener("click", (event) => {
   const span = event.target.closest(".s");
   if (span && !String(getSelection())) play(Number(span.dataset.i));
 });
-$("home").addEventListener("click", showStart);
-$("new").addEventListener("click", () => { showStart(); $("input").value = ""; $("input").focus(); });
+$("home").addEventListener("click", () => {
+  if ($("start").hidden) history.pushState({}, "", "./");
+  route();
+});
 $("resume").addEventListener("click", () => {
-  const saved = store.get("last");
-  show(saved.doc, store.get("position") ?? 0);
+  history.pushState({ text: true }, "", "./");
+  route();
 });
 
 function mark(scroll = true) {
-  document.querySelector(".s.on")?.classList.remove("on");
-  const { el } = sentences[current];
-  el.classList.add("on");
-  store.set("position", current);
-  if (scroll) {
+  const { el, range } = sentences[current];
+  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (range) {
+    web.highlight(win, "aloud", [range]);
+    places.set(doc.source, current);
+    const box = range.getBoundingClientRect();
+    if (scroll && (box.top < 50 || box.bottom > win.innerHeight - 30)) {
+      win.scrollBy({ top: box.top - win.innerHeight * 0.3, behavior: calm ? "auto" : "smooth" });
+    }
+  } else {
+    document.querySelector(".s.on")?.classList.remove("on");
+    el.classList.add("on");
+    if (!doc.source) store.set("position", current);
+  }
+  if (scroll && el) {
     const box = el.getBoundingClientRect();
     const floor = innerHeight - $("player").offsetHeight;
     if (box.top < 60 || box.bottom > floor - 40) {
-      const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
       scrollTo({ top: scrollY + box.top - floor * 0.3, behavior: calm ? "auto" : "smooth" });
     }
   }
@@ -182,11 +387,11 @@ function mark(scroll = true) {
 }
 
 function showTimeLeft() {
-  const chars = sentences.slice(current).reduce((sum, s) => sum + s.text.length, 0);
+  const chars = sentences.slice(current).reduce((sum, s) => sum + (s.aside ? 0 : s.text.length), 0);
   const minutes = chars / CHARS_PER_SECOND / 60 / speed();
   $("left").textContent = minutes < 1 ? "Under a minute left"
-    : minutes < 60 ? `About ${Math.round(minutes)} min left`
-    : `About ${Math.floor(minutes / 60)} h ${Math.round(minutes % 60)} min left`;
+    : minutes < 60 ? `${Math.round(minutes)} min left`
+    : `${Math.floor(minutes / 60)} h ${Math.round(minutes % 60)} min left`;
 }
 
 // --- the strip: one bar per sentence, as tall as the sentence is long ---------
@@ -225,7 +430,8 @@ $("strip").addEventListener("click", (event) => {
   const box = $("strip").getBoundingClientRect();
   let share = (event.clientX - box.left) / box.width;
   if (doc.rtl) share = 1 - share;
-  go(Math.floor(share * sentences.length));
+  const at = Math.min(sentences.length - 1, Math.floor(share * sentences.length));
+  go(sentences[at].aside ? following(at) ?? at : at); // not into a menu
 });
 $("strip").addEventListener("keydown", (event) => {
   const moves = { ArrowRight: doc.rtl ? -1 : 1, ArrowLeft: doc.rtl ? 1 : -1, ArrowUp: 1, ArrowDown: -1, PageUp: 10, PageDown: -10 };
@@ -267,7 +473,7 @@ const forgetClips = () => [...clips.keys()].forEach(drop);
 function prepare(index) {
   const wanted = new Set();
   if (voice() && !onDevice()) {
-    for (let i = index; i <= Math.min(index + AHEAD, sentences.length - 1); i++) wanted.add(`${voice()}|${i}`);
+    for (let i = index, n = 0; i !== null && n <= AHEAD; i = following(i), n++) wanted.add(`${voice()}|${i}`);
   }
   for (const key of clips.keys()) if (!wanted.has(key)) drop(key);
   for (const key of wanted) clip(Number(key.slice(key.lastIndexOf("|") + 1))).catch(() => {});
@@ -304,6 +510,21 @@ function playClip(url, mine) {
   });
 }
 
+/** The next sentence to read, or the one before. Menus and side notes are read only when clicked. */
+function following(index, direction = 1) {
+  const { aside, block } = sentences[index];
+  for (let i = index + direction; i >= 0 && i < sentences.length; i += direction) {
+    if (!sentences[i].aside || (aside && sentences[i].block === block)) return i;
+  }
+  return null;
+}
+
+let missedRanges = [];
+function miss({ el, range }) {
+  el?.classList.add("missed");
+  if (range) web.highlight(win, "aloud-missed", missedRanges = [...missedRanges, range]);
+}
+
 async function speakSentence(index, mine) {
   if (onDevice()) {
     return voices.speakOnDevice(voice(), sentences[index].text, $("language").value, speed(), () => mine === turn);
@@ -338,16 +559,17 @@ async function play(index) {
         if (mine !== turn) return;
         if (!(error instanceof voices.UnsupportedText)) throw error;
         // One line in another script should not stop the whole text.
-        sentences[current].el.classList.add("missed");
+        miss(sentences[current]);
         notice(`${error.message} Unread sentences are underlined.`);
         if (++missed >= 5) throw error;
       }
       if (mine !== turn) return;
-      if (current === sentences.length - 1) return setPlaying(false);
-      const newBlock = sentences[current].block !== sentences[current + 1].block;
+      const upcoming = following(current);
+      if (upcoming === null) return setPlaying(false);
+      const newBlock = sentences[current].block !== sentences[upcoming].block;
       await wait((newBlock ? 450 : 130) / speed());
       if (mine !== turn) return;
-      current++;
+      current = upcoming;
     }
   } catch (error) {
     if (mine !== turn) return;
@@ -388,20 +610,26 @@ function toggle() {
 }
 
 $("play").addEventListener("click", toggle);
-$("back").addEventListener("click", () => go(current - 1));
-$("next").addEventListener("click", () => go(current + 1));
-addEventListener("keydown", (event) => {
-  if ($("player").hidden || event.target.closest("select, textarea, input, button, a") || event.ctrlKey || event.metaKey || event.altKey) return;
+const step = (direction) => { const to = following(current, direction); if (to !== null) go(to); };
+$("back").addEventListener("click", () => step(-1));
+$("next").addEventListener("click", () => step(1));
+function keys(event) {
+  if ($("player").hidden || event.target.closest?.("select, textarea, input, button, a, summary") || event.ctrlKey || event.metaKey || event.altKey) return;
   if (event.key === " ") { event.preventDefault(); toggle(); }
-  if (event.key === "ArrowRight") go(current + 1);
-  if (event.key === "ArrowLeft") go(current - 1);
+  if (event.key === "ArrowRight") step(1);
+  if (event.key === "ArrowLeft") step(-1);
+}
+addEventListener("keydown", keys);
+$("options").addEventListener("click", () => {
+  const open = $("player").classList.toggle("open");
+  $("options").setAttribute("aria-expanded", String(open));
 });
 if ("mediaSession" in navigator) {
   const on = (name, action) => navigator.mediaSession.setActionHandler(name, action);
   on("play", () => play(current));
   on("pause", pause);
-  on("previoustrack", () => go(current - 1));
-  on("nexttrack", () => go(current + 1));
+  on("previoustrack", () => step(-1));
+  on("nexttrack", () => step(1));
 }
 
 // --- voice, language and speed ---------------------------------------------
@@ -458,6 +686,8 @@ function voiceChanged() {
   forgetClips();
   paces = [];
   document.querySelectorAll(".missed").forEach((el) => el.classList.remove("missed"));
+  missedRanges = [];
+  if (win) web.highlight(win, "aloud-missed", []);
   notice("");
   if (playing) play(current);
   else go(current);
@@ -490,7 +720,7 @@ $("save").addEventListener("click", async () => {
   if (saving) return saving.abort();
   saving = new AbortController();
   const { signal } = saving;
-  const [name, language, gpu, title, all] = [voice(), $("language").value, useGpu(), doc.title, sentences];
+  const [name, language, gpu, title, all] = [voice(), $("language").value, useGpu(), doc.title, sentences.filter((s) => !s.aside)];
   const label = (done) => { $("save").textContent = `Cancel MP3 (${Math.floor((done / all.length) * 100)}%)`; };
   label(0);
   try {
@@ -541,22 +771,21 @@ $("bookmark").addEventListener("click", (event) => {
   event.preventDefault();
   $("bookmark-help").textContent = "Drag this to your bookmarks bar instead of clicking it here.";
 });
-showStart();
 
 // Links arrive here from the bookmark button and from a phone's Share menu.
 const shared = new URLSearchParams(location.search);
 const sharedLink = [shared.get("url"), ...(shared.get("text") ?? "").split(/\s+/)].find((t) => t && /^https?:\/\//i.test(t));
 const sharedText = shared.get("text")?.trim();
 if (sharedLink || sharedText) {
-  history.replaceState(null, "", location.pathname);
-  $("input").value = sharedLink ?? sharedText;
-  $("form").requestSubmit();
-}
+  history.replaceState({}, "", sharedLink ? addressOf(sharedLink) : location.pathname);
+  if (sharedLink) route();
+  else { showStart(); openText(() => fromText(sharedText)); }
+} else route();
 
 if ("serviceWorker" in navigator) {
   // The first visit has to load twice: only then may voices use several processor cores.
   navigator.serviceWorker.addEventListener("controllerchange", () => {
-    if (!crossOriginIsolated && !doc && !$("input").value && !sessionStorage.getItem("reloaded")) {
+    if (!crossOriginIsolated && !isSafari && !$("start").hidden && !$("input").value && !$("browse-input").value && !sessionStorage.getItem("reloaded")) {
       sessionStorage.setItem("reloaded", "1");
       location.reload();
     }

@@ -11,7 +11,7 @@ export class ExtractError extends Error {}
 
 // --- building the document -------------------------------------------------
 
-async function detectLanguage(text) {
+export async function detectLanguage(text) {
   const byScript = sentenceLanguage(text, "");
   if (byScript && !["ar", "hi", "ru"].includes(byScript)) return byScript;
   if (!byScript) text = text.replace(/[^\p{Script=Latin}\p{P}\s]/gu, ""); // quotes in other scripts confuse the guess
@@ -63,10 +63,12 @@ export function fromText(content, title = "", source = "") {
 const SOURCES = new Set(["references", "notes", "citations", "sources", "footnotes", "external links", "further reading",
   "bibliography", "المراجع", "مراجع", "مصادر", "المصادر", "وصلات خارجية", "هوامش"]);
 
+export const isSourceHeading = (text) => SOURCES.has(text.replace(/\[.*?\]/g, "").trim().replace(/:$/, "").toLowerCase());
+
 export function withoutSources(blocks) {
   let skipping = false;
   return blocks.filter(([type, content]) => {
-    if (type === "heading") skipping = SOURCES.has(content.replace(/\[.*?\]/g, "").trim().replace(/:$/, "").toLowerCase());
+    if (type === "heading") skipping = isSourceHeading(content);
     return !skipping && !/^[↑^]\s/.test(content);
   });
 }
@@ -135,11 +137,16 @@ async function read(url, asHtml) {
   return response.text();
 }
 
-export async function fromUrl(url) {
+/** Either { html } for a web page, or { doc } for anything else that has text in it. */
+export async function fetchPage(url) {
   if (!/\.(pdf|txt|md)$/i.test(new URL(url).pathname)) {
     const html = await read(url, true);
-    if (/^\s*(<!doctype html|<html|<!--)/i.test(html)) return fromHtml(html, url);
+    if (/^\s*(<!doctype html|<html|<!--)/i.test(html)) return { html };
   }
+  return { doc: await fromReader(url) };
+}
+
+async function fromReader(url) {
   const answer = await read(url, false);
   const [head, body] = answer.split(/^Markdown Content:\s*$/m);
   const title = head.match(/^Title: (.*)$/m)?.[1] ?? "";

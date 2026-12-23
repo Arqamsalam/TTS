@@ -1,4 +1,6 @@
 // Keeps the site working offline, and isolates the page so voices may use several cores.
+// "credentialless" lets web pages shown inside Aloud keep their pictures and styles. Safari ignores it,
+// so voices there use one core, and everything else works the same.
 const CACHE = "aloud-site-BUILD";
 
 self.addEventListener("install", () => self.skipWaiting());
@@ -11,7 +13,7 @@ function isolated(response) {
   if (response.status === 0 || response.status === 304) return response;
   const headers = new Headers(response.headers);
   headers.set("Cross-Origin-Opener-Policy", "same-origin");
-  headers.set("Cross-Origin-Embedder-Policy", "require-corp");
+  headers.set("Cross-Origin-Embedder-Policy", "credentialless");
   headers.set("Cross-Origin-Resource-Policy", "same-origin");
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
