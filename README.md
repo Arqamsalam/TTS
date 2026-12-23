@@ -1,8 +1,59 @@
 # Aloud
 
-Paste a link, drop in a file or type some text, and listen to it.
+Paste a link, open a file or type some text, and listen to it.
 
-## Start it
+**The website: https://arqamsalam.github.io/TTS/**
+
+It is free, needs no account or key, and works on computers and phones. There is no server: the voices run in
+the visitor's own browser, so files and pasted text stay on the device unless a voice marked "online" is chosen.
+
+## Switch the website on
+
+This is needed once. In this repository on GitHub open **Settings → Pages**, and under **Build and deployment** choose:
+
+- Source: **Deploy from a branch**
+- Branch: the branch holding this code, and the folder **/docs**
+
+Press **Save**. The address above works a minute or two later, and every push to that branch updates it.
+
+## Voices
+
+| Voices | Languages | First use | Licence |
+| --- | --- | --- | --- |
+| [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) | English | 93 MB download, then kept | Apache 2.0 |
+| [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) | 31, including Arabic | 400 MB download, then kept | OpenRAIL-M: commercial use allowed, harmful uses listed in it are not |
+| The device's own | Whatever is installed | Instant | Part of the device |
+
+Computers start with Kokoro for English and phones with their own voices. MP3s can be made with Kokoro and Supertonic.
+
+## Good to know
+
+- Links are opened through [Jina Reader](https://jina.ai/reader), because browsers may not read other sites directly.
+  It sees the address, and allows about 20 requests a minute per visitor.
+- Pages behind a login cannot be opened. Paste the text instead.
+- Scanned PDFs (pictures of pages) have no text to read yet.
+
+## Changing the website
+
+The source is in `web/`. `docs/` is built from it, so do not edit `docs/` by hand.
+
+```bash
+cd web
+npm install
+npm test
+npm run build
+```
+
+The MP3 encoder, [lamejs](https://www.npmjs.com/package/@breezystack/lamejs), is LGPL and is built as its own file in `docs/chunks/`.
+Other licences are in the `*.LEGAL.txt` files beside the code.
+
+---
+
+# The desktop version
+
+This one runs on your own computer with Python. It adds Microsoft's online voices, which are not meant for public websites.
+
+### Start it
 
 You need [Python](https://www.python.org/downloads/) 3.10 to 3.13. In this folder, run:
 
@@ -13,7 +64,7 @@ python3 start.py
 On Windows use `py start.py`. The first run installs what it needs and downloads the Kokoro voice
 (about 330 MB), so give it a few minutes. After that it opens in seconds at http://127.0.0.1:8000.
 
-## What it does
+### What it does
 
 - Opens web links, PDF, Word (.docx), EPUB, HTML, Markdown and plain text, and removes menus, page numbers and reference lists.
 - Highlights each sentence as it is read. Click any sentence, or any bar in the strip, to jump there.
@@ -21,7 +72,7 @@ On Windows use `py start.py`. The first run installs what it needs and downloads
 - Saves the whole thing as an MP3.
 - Space plays and pauses; the left and right arrows move by a sentence.
 
-## The voices
+### The voices
 
 | Voices | Where they run | Languages |
 | --- | --- | --- |
@@ -33,13 +84,13 @@ yourself, but could stop working, and are not a basis for a public or commercial
 
 If an English Edge voice fails, Kokoro takes over and the page says so. It never happens the other way round.
 
-## Limits
+### Limits
 
 - Scanned PDFs (pictures of pages) have no text to read yet.
 - Pages that need a login, or that build themselves with JavaScript, cannot be fetched. Paste the text instead.
 - It is made for one person on their own computer. There are no accounts, so do not put it on the open internet as it is.
 
-## Working on it
+### Working on it
 
 ```bash
 .venv/bin/pip install -r requirements-dev.txt

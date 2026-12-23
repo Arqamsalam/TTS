@@ -1,0 +1,32 @@
+// Builds the website into ../docs, the folder GitHub Pages serves.
+import { createHash } from "node:crypto";
+import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { build } from "esbuild";
+
+const out = new URL("../docs/", import.meta.url);
+const modules = new URL("./node_modules/", import.meta.url);
+const { version } = JSON.parse(await readFile(new URL("onnxruntime-web/package.json", modules)));
+
+await rm(out, { recursive: true, force: true });
+await mkdir(new URL("ort/", out), { recursive: true });
+await build({
+  absWorkingDir: new URL(".", import.meta.url).pathname,
+  entryPoints: { app: "src/app.js", worker: "src/worker.js", "pdf.worker": "node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs" },
+  outdir: out.pathname,
+  bundle: true, splitting: true, minify: true, format: "esm", target: "es2022",
+  platform: "browser", mainFields: ["browser", "module", "main"], conditions: ["browser"],
+  chunkNames: "chunks/[name]-[hash]", legalComments: "linked",
+  define: { ORT_VERSION: JSON.stringify(version) },
+});
+for (const file of ["ort-wasm-simd-threaded.mjs", "ort-wasm-simd-threaded.wasm"]) {
+  await cp(new URL(`onnxruntime-web/dist/${file}`, modules), new URL(`ort/${file}`, out));
+}
+await cp(new URL("./public/", import.meta.url), out, { recursive: true });
+
+const hash = createHash("sha256");
+for (const file of (await readdir(out, { recursive: true })).sort()) {
+  if (/\.(js|mjs|css|html)$/.test(file)) hash.update(await readFile(new URL(file, out)));
+}
+const sw = new URL("sw.js", out);
+await writeFile(sw, (await readFile(sw, "utf8")).replace("BUILD", hash.digest("hex").slice(0, 12)));
+await writeFile(new URL(".nojekyll", out), "");

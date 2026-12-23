@@ -1,0 +1,565 @@
+import { ExtractError, fromFile, fromText, fromUrl } from "./extract.js";
+import { mp3Writer, wav } from "./sound.js";
+import * as voices from "./voices.js";
+
+const $ = (id) => document.getElementById(id);
+const AHEAD = 3; // sentences prepared while the current one plays
+const CHARS_PER_SECOND = 15;
+
+let doc = null;
+let sentences = []; // { text, block, el }
+let current = 0;
+let playing = false;
+let turn = 0; // goes up whenever what should be playing changes
+const clips = new Map(); // "voice|index" -> { promise, abort }
+const audio = new Audio();
+
+// --- small helpers ---------------------------------------------------------
+
+const store = {
+  get(key) { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } },
+  set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* full or blocked */ } },
+};
+const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+
+let noticeTimer;
+function notice(message, seconds = 0) {
+  clearTimeout(noticeTimer);
+  $("notice").textContent = message;
+  $("notice").hidden = !message;
+  if (seconds) noticeTimer = setTimeout(() => notice(""), seconds * 1000);
+}
+
+// --- opening something -----------------------------------------------------
+
+function asLink(text) {
+  if (/\s/.test(text)) return null;
+  if (/^https?:\/\//i.test(text)) return text;
+  return /^[\w-]+(\.[\w-]+)*\.[a-z]{2,}([/?#:]\S*)?$/i.test(text) ? `https://${text}` : null;
+}
+
+async function open(read) {
+  $("problem").hidden = true;
+  $("go").disabled = $("pick").disabled = true;
+  $("go").textContent = "Opening…";
+  try {
+    show(await read());
+  } catch (error) {
+    console.error(error);
+    showStart();
+    $("problem").textContent = error instanceof ExtractError ? error.message
+      : "Something went wrong while opening that. Try pasting the text instead.";
+    $("problem").hidden = false;
+  } finally {
+    $("go").disabled = $("pick").disabled = false;
+    $("go").textContent = "Listen";
+  }
+}
+
+function openFile(file) {
+  if (file) open(() => fromFile(file));
+}
+
+$("form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const text = $("input").value.trim();
+  if (!text) return $("input").focus();
+  const url = asLink(text);
+  open(() => (url ? fromUrl(url) : fromText(text)));
+});
+$("input").addEventListener("keydown", (event) => {
+  const send = event.key === "Enter" && (event.ctrlKey || event.metaKey || asLink($("input").value.trim()));
+  if (send && !event.isComposing) { event.preventDefault(); $("form").requestSubmit(); }
+});
+$("pick").addEventListener("click", () => $("file").click());
+$("file").addEventListener("change", () => { openFile($("file").files[0]); $("file").value = ""; });
+
+let dragDepth = 0;
+const hasFile = (event) => event.dataTransfer?.types.includes("Files");
+addEventListener("dragenter", (e) => { if (hasFile(e)) { dragDepth++; $("drop").hidden = false; } });
+addEventListener("dragleave", (e) => { if (hasFile(e) && --dragDepth <= 0) { dragDepth = 0; $("drop").hidden = true; } });
+addEventListener("dragover", (e) => { if (hasFile(e)) e.preventDefault(); });
+addEventListener("drop", (e) => {
+  if (!hasFile(e)) return;
+  e.preventDefault();
+  dragDepth = 0;
+  $("drop").hidden = true;
+  openFile(e.dataTransfer.files[0]);
+});
+
+// --- the page being read ---------------------------------------------------
+
+function showStart() {
+  pause();
+  $("reader").hidden = $("player").hidden = $("new").hidden = true;
+  $("start").hidden = false;
+  document.title = "Aloud";
+  const saved = store.get("last");
+  $("resume").hidden = !saved;
+  if (saved) $("resume").textContent = `Continue: ${saved.doc.title}`;
+}
+
+function show(opened, position = 0) {
+  pause();
+  forgetClips();
+  doc = opened;
+  sentences = [];
+  const article = $("article");
+  article.replaceChildren();
+  article.lang = doc.language;
+  article.dir = doc.rtl ? "rtl" : "ltr";
+
+  const make = (tag, className, text) => {
+    const el = document.createElement(tag);
+    if (className) el.className = className;
+    if (text) el.textContent = text;
+    return el;
+  };
+  if (doc.showTitle) article.append(make("h1", "", doc.title));
+  const tags = { heading: "h2", paragraph: "p", item: "p", quote: "blockquote" };
+  doc.blocks.forEach((block, b) => {
+    const el = make(block.isTitle ? "h1" : tags[block.type], block.type === "item" ? "item" : "");
+    el.dir = "auto";
+    block.sentences.forEach((text) => {
+      const span = make("span", "s", text);
+      span.dataset.i = sentences.length;
+      sentences.push({ text, block: b, el: span });
+      el.append(span, " ");
+    });
+    article.append(el);
+  });
+  if (/^https?:/.test(doc.source)) {
+    const link = make("a", "", new URL(doc.source).hostname);
+    Object.assign(link, { href: doc.source, target: "_blank", rel: "noreferrer" });
+    const line = make("p", "source");
+    line.append(link);
+    (article.querySelector("h1") ?? { after: (el) => article.prepend(el) }).after(line);
+  }
+
+  $("start").hidden = true;
+  $("reader").hidden = $("player").hidden = $("new").hidden = false;
+  document.title = `${doc.title} – Aloud`;
+  scrollTo(0, 0);
+  notice("");
+  listLanguages();
+  chooseLanguage(doc.language);
+  current = Math.min(position, sentences.length - 1);
+  store.set("last", { doc, position: current });
+  mark(position > 0);
+  prepare(current);
+}
+
+$("article").addEventListener("click", (event) => {
+  const span = event.target.closest(".s");
+  if (span && !String(getSelection())) play(Number(span.dataset.i));
+});
+$("home").addEventListener("click", showStart);
+$("new").addEventListener("click", () => { showStart(); $("input").value = ""; $("input").focus(); });
+$("resume").addEventListener("click", () => {
+  const saved = store.get("last");
+  show(saved.doc, store.get("position") ?? 0);
+});
+
+function mark(scroll = true) {
+  document.querySelector(".s.on")?.classList.remove("on");
+  const { el } = sentences[current];
+  el.classList.add("on");
+  store.set("position", current);
+  if (scroll) {
+    const box = el.getBoundingClientRect();
+    const floor = innerHeight - $("player").offsetHeight;
+    if (box.top < 60 || box.bottom > floor - 40) {
+      const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      scrollTo({ top: scrollY + box.top - floor * 0.3, behavior: calm ? "auto" : "smooth" });
+    }
+  }
+  const strip = $("strip");
+  strip.setAttribute("aria-valuemax", sentences.length);
+  strip.setAttribute("aria-valuenow", current + 1);
+  strip.setAttribute("aria-valuetext", `Sentence ${current + 1} of ${sentences.length}`);
+  drawStrip();
+  showTimeLeft();
+}
+
+function showTimeLeft() {
+  const chars = sentences.slice(current).reduce((sum, s) => sum + s.text.length, 0);
+  const minutes = chars / CHARS_PER_SECOND / 60 / speed();
+  $("left").textContent = minutes < 1 ? "Under a minute left"
+    : minutes < 60 ? `About ${Math.round(minutes)} min left`
+    : `About ${Math.floor(minutes / 60)} h ${Math.round(minutes % 60)} min left`;
+}
+
+// --- the strip: one bar per sentence, as tall as the sentence is long ---------
+
+function drawStrip() {
+  const canvas = $("strip");
+  const { clientWidth: width, clientHeight: height } = canvas;
+  if (!width || !sentences.length) return;
+  const scale = devicePixelRatio || 1;
+  canvas.width = width * scale;
+  canvas.height = height * scale;
+  const g = canvas.getContext("2d");
+  g.scale(scale, scale);
+  const style = getComputedStyle(canvas);
+  const probe = (name) => { canvas.style.color = `var(${name})`; const c = style.color; canvas.style.color = ""; return c; };
+  const [heard, ahead] = [probe("--blue"), probe("--line")];
+  const bars = Math.min(sentences.length, Math.floor(width / 5));
+  const step = width / bars;
+  const peak = Math.max(...sentences.map((s) => s.text.length).slice(0, 5000));
+  const now = Math.floor((current * bars) / sentences.length);
+  for (let b = 0; b < bars; b++) {
+    const from = Math.floor((b * sentences.length) / bars);
+    const to = Math.max(from + 1, Math.floor(((b + 1) * sentences.length) / bars));
+    let longest = 0;
+    for (let i = from; i < to; i++) longest = Math.max(longest, sentences[i].text.length);
+    const tall = Math.max(b === now ? 14 : 5, Math.min(1, longest / peak) * height);
+    g.fillStyle = b <= now ? heard : ahead;
+    g.globalAlpha = b < now ? 0.45 : 1;
+    g.fillRect(doc.rtl ? width - (b + 1) * step : b * step, (height - tall) / 2, Math.max(1, step - 2), tall);
+  }
+}
+new ResizeObserver(drawStrip).observe($("strip"));
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", drawStrip);
+
+$("strip").addEventListener("click", (event) => {
+  const box = $("strip").getBoundingClientRect();
+  let share = (event.clientX - box.left) / box.width;
+  if (doc.rtl) share = 1 - share;
+  go(Math.floor(share * sentences.length));
+});
+$("strip").addEventListener("keydown", (event) => {
+  const moves = { ArrowRight: doc.rtl ? -1 : 1, ArrowLeft: doc.rtl ? 1 : -1, ArrowUp: 1, ArrowDown: -1, PageUp: 10, PageDown: -10 };
+  const target = event.key === "Home" ? 0 : event.key === "End" ? sentences.length - 1
+    : event.key in moves ? current + moves[event.key] : null;
+  if (target === null) return;
+  event.preventDefault();
+  event.stopPropagation();
+  go(target);
+});
+
+// --- playing ---------------------------------------------------------------
+
+const voice = () => $("voice").value;
+const onDevice = () => voice().startsWith("device:");
+const useGpu = () => !$("gpu-row").hidden && $("gpu").checked;
+const speed = () => Number($("speed").value);
+
+function clip(index) {
+  const key = `${voice()}|${index}`;
+  if (!clips.has(key)) {
+    const abort = new AbortController();
+    const promise = voices.synthesize(voice(), sentences[index].text, $("language").value, { gpu: useGpu(), signal: abort.signal })
+      .then(({ audio: samples, rate }) => URL.createObjectURL(wav(samples, rate)));
+    promise.catch(() => clips.delete(key)); // so that it can be tried again
+    clips.set(key, { promise, abort });
+  }
+  return clips.get(key).promise;
+}
+
+function drop(key) {
+  const { promise, abort } = clips.get(key);
+  clips.delete(key);
+  abort.abort();
+  promise.then(URL.revokeObjectURL, () => {});
+}
+const forgetClips = () => [...clips.keys()].forEach(drop);
+
+function prepare(index) {
+  const wanted = new Set();
+  if (voice() && !onDevice()) {
+    for (let i = index; i <= Math.min(index + AHEAD, sentences.length - 1); i++) wanted.add(`${voice()}|${i}`);
+  }
+  for (const key of clips.keys()) if (!wanted.has(key)) drop(key);
+  for (const key of wanted) clip(Number(key.slice(key.lastIndexOf("|") + 1))).catch(() => {});
+}
+
+function setPlaying(on) {
+  playing = on;
+  $("player").classList.toggle("playing", on);
+  $("play").setAttribute("aria-label", on ? "Pause" : "Play");
+  if ("mediaSession" in navigator) navigator.mediaSession.playbackState = on ? "playing" : "paused";
+}
+
+function silence() {
+  turn++;
+  audio.pause();
+  voices.stopDevice();
+  $("player").classList.remove("waiting");
+}
+function pause() {
+  silence();
+  setPlaying(false);
+}
+
+// Resolves when the clip has finished, or when something else has taken over.
+function playClip(url, mine) {
+  return new Promise((done, fail) => {
+    audio.onended = done;
+    audio.onerror = () => (mine === turn ? fail(new Error("That sentence could not be played.")) : done());
+    audio.onpause = () => { if (mine !== turn) done(); };
+    audio.src = url;
+    audio.preservesPitch = true;
+    audio.playbackRate = speed();
+    audio.play().catch((error) => (mine === turn ? fail(error) : done()));
+  });
+}
+
+async function speakSentence(index, mine) {
+  if (onDevice()) {
+    return voices.speakOnDevice(voice(), sentences[index].text, $("language").value, speed(), () => mine === turn);
+  }
+  const slow = setTimeout(() => mine === turn && $("player").classList.add("waiting"), 350);
+  let url;
+  try {
+    url = await clip(index);
+  } finally {
+    clearTimeout(slow);
+    if (mine === turn) $("player").classList.remove("waiting");
+  }
+  if (mine === turn) await playClip(url, mine);
+}
+
+async function play(index) {
+  if (!voice()) return notice("This device has no voice for this language. Choose another language.");
+  silence();
+  const mine = turn;
+  current = Math.max(0, Math.min(index, sentences.length - 1));
+  setPlaying(true);
+  notice("");
+  let missed = 0;
+  try {
+    while (true) {
+      mark();
+      prepare(current);
+      try {
+        await speakSentence(current, mine);
+        missed = 0;
+      } catch (error) {
+        if (mine !== turn) return;
+        if (!(error instanceof voices.UnsupportedText)) throw error;
+        // One line in another script should not stop the whole text.
+        sentences[current].el.classList.add("missed");
+        notice(`${error.message} Unread sentences are underlined.`);
+        if (++missed >= 5) throw error;
+      }
+      if (mine !== turn) return;
+      if (current === sentences.length - 1) return setPlaying(false);
+      const newBlock = sentences[current].block !== sentences[current + 1].block;
+      await wait((newBlock ? 450 : 130) / speed());
+      if (mine !== turn) return;
+      current++;
+    }
+  } catch (error) {
+    if (mine !== turn) return;
+    pause();
+    notice(error.name === "NotAllowedError" ? "Press play to start." : error.message);
+  }
+}
+
+let loading = false;
+voices.events.progress = (percent, bytes) => {
+  if (bytes < 1e6) return; // small files, such as another voice of the same kind
+  loading = true;
+  notice(`Getting the voice ready, first time only: ${percent}%`);
+};
+let paces = [];
+voices.events.speed = (pace) => {
+  if (loading) { loading = false; notice(""); }
+  paces = [...paces, pace].slice(-3);
+  if (paces.length === 3 && Math.max(...paces) < speed() && playing && $("notice").hidden) {
+    notice("This device makes this voice slower than it plays, so there may be pauses. "
+      + (!$("gpu-row").hidden && !$("gpu").checked ? "Try the graphics chip option below."
+        : voices.voicesFor($("language").value).some((v) => v.engine === "device") ? "This device's own voices are instant." : ""));
+  }
+};
+
+function go(index) {
+  index = Math.max(0, Math.min(index, sentences.length - 1));
+  if (playing) return play(index);
+  turn++;
+  current = index;
+  mark();
+  prepare(current);
+}
+
+function toggle() {
+  if (playing) return pause();
+  play(current);
+}
+
+$("play").addEventListener("click", toggle);
+$("back").addEventListener("click", () => go(current - 1));
+$("next").addEventListener("click", () => go(current + 1));
+addEventListener("keydown", (event) => {
+  if ($("player").hidden || event.target.closest("select, textarea, input, button, a") || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (event.key === " ") { event.preventDefault(); toggle(); }
+  if (event.key === "ArrowRight") go(current + 1);
+  if (event.key === "ArrowLeft") go(current - 1);
+});
+if ("mediaSession" in navigator) {
+  const on = (name, action) => navigator.mediaSession.setActionHandler(name, action);
+  on("play", () => play(current));
+  on("pause", pause);
+  on("previoustrack", () => go(current - 1));
+  on("nexttrack", () => go(current + 1));
+}
+
+// --- voice, language and speed ---------------------------------------------
+
+const named = (type, code) => {
+  try { return new Intl.DisplayNames(["en"], { type }).of(code) ?? code; } catch { return code; }
+};
+
+function listLanguages() {
+  const chosen = $("language").value;
+  $("language").replaceChildren(...voices.languages()
+    .map((code) => new Option(named("language", code), code))
+    .sort((a, b) => a.text.localeCompare(b.text)));
+  if (chosen) $("language").value = chosen;
+}
+
+function chooseLanguage(code) {
+  if (!voices.languages().includes(code)) {
+    notice(`There is no voice for ${named("language", code)} on this device, so an English one is chosen.`);
+    code = "en";
+  }
+  $("language").value = code;
+  listVoices();
+}
+
+function listVoices() {
+  const code = $("language").value;
+  const list = voices.voicesFor(code);
+  $("voice").replaceChildren(...Object.entries(voices.GROUPS).flatMap(([engine, label]) => {
+    const options = list.filter((v) => v.engine === engine).map((v) => new Option(v.name, v.id));
+    if (!options.length) return [];
+    const group = document.createElement("optgroup");
+    group.label = label;
+    group.append(...options);
+    return [group];
+  }));
+  const liked = store.get("voices")?.[code];
+  $("voice").value = list.some((v) => v.id === liked) ? liked : voices.usualVoice(code, list)?.id ?? "";
+  describeVoice();
+}
+
+function describeVoice() {
+  const online = voices.voicesFor($("language").value).find((v) => v.id === voice())?.online;
+  $("privacy").textContent = !voice() ? ""
+    : online ? "Your browser makes this voice online, so its maker receives the text."
+    : "This voice is made on this device. The text is not sent anywhere.";
+  $("gpu-row").hidden = !hasGpu || onDevice();
+  $("save").disabled = !saving && (onDevice() || !voice());
+  $("save").title = onDevice() ? "Choose a Kokoro or Supertonic voice to save an MP3" : "";
+}
+
+function voiceChanged() {
+  describeVoice();
+  forgetClips();
+  paces = [];
+  document.querySelectorAll(".missed").forEach((el) => el.classList.remove("missed"));
+  notice("");
+  if (playing) play(current);
+  else go(current);
+}
+$("language").addEventListener("change", () => { listVoices(); voiceChanged(); });
+$("voice").addEventListener("change", () => {
+  store.set("voices", { ...store.get("voices"), [$("language").value]: voice() });
+  voiceChanged();
+});
+$("speed").addEventListener("change", () => {
+  audio.playbackRate = speed();
+  store.set("speed", $("speed").value);
+  showTimeLeft();
+  if (playing && onDevice()) play(current);
+});
+$("gpu").addEventListener("change", () => { store.set("gpu", $("gpu").checked); voiceChanged(); });
+// Browsers find the device's voices a moment after the page opens.
+globalThis.speechSynthesis?.addEventListener?.("voiceschanged", () => {
+  if (!doc || playing) return;
+  const before = voice();
+  listLanguages();
+  chooseLanguage(voices.languages().includes(doc.language) ? doc.language : $("language").value);
+  if (voice() !== before) prepare(current);
+});
+
+// --- saving an MP3 -----------------------------------------------------------
+
+let saving = null;
+$("save").addEventListener("click", async () => {
+  if (saving) return saving.abort();
+  saving = new AbortController();
+  const { signal } = saving;
+  const [name, language, gpu, title, all] = [voice(), $("language").value, useGpu(), doc.title, sentences];
+  const label = (done) => { $("save").textContent = `Cancel MP3 (${Math.floor((done / all.length) * 100)}%)`; };
+  label(0);
+  try {
+    let writer;
+    let skipped = 0;
+    for (let i = 0; i < all.length; i++) {
+      try {
+        const { audio: samples, rate } = await voices.synthesize(name, all[i].text, language, { gpu, priority: 1, signal });
+        writer ??= Object.assign(await mp3Writer(rate), { rate });
+        if (rate === writer.rate) writer.write(samples);
+        writer.silence(all[i].block === all[i + 1]?.block ? 0.15 : 0.5);
+      } catch (error) {
+        if (!(error instanceof voices.UnsupportedText)) throw error;
+        skipped++;
+      }
+      label(i + 1);
+    }
+    if (skipped === all.length) throw new Error("This voice cannot read this text. Choose a voice in its language.");
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(writer.finish());
+    link.download = `${title.replace(/[\\/:*?"<>|\x00-\x1f]+/g, " ").replace(/\s+/g, " ").slice(0, 100).replace(/^[ .]+|[ .]+$/g, "") || "audio"}.mp3`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+    notice(skipped ? `MP3 saved. ${skipped} of ${all.length} sentences were left out because this voice cannot read them.`
+      : "MP3 saved.", skipped ? 0 : 5);
+  } catch (error) {
+    if (error.name !== "AbortError") notice(error.message);
+  } finally {
+    saving = null;
+    $("save").textContent = "Save as MP3";
+    describeVoice();
+  }
+});
+addEventListener("beforeunload", (event) => { if (saving) event.preventDefault(); });
+
+// --- start -------------------------------------------------------------------
+
+let hasGpu = false;
+navigator.gpu?.requestAdapter().then((found) => {
+  hasGpu = Boolean(found) && !found.info?.isFallbackAdapter;
+  if (doc) describeVoice();
+}, () => {});
+
+$("gpu").checked = store.get("gpu") ?? false;
+$("speed").value = store.get("speed") ?? "1";
+$("bookmark").href = `javascript:void open(${JSON.stringify(new URL("./", location.href).href)}+"?url="+encodeURIComponent(location.href))`;
+$("bookmark").addEventListener("click", (event) => {
+  event.preventDefault();
+  $("bookmark-help").textContent = "Drag this to your bookmarks bar instead of clicking it here.";
+});
+showStart();
+
+// Links arrive here from the bookmark button and from a phone's Share menu.
+const shared = new URLSearchParams(location.search);
+const sharedLink = [shared.get("url"), ...(shared.get("text") ?? "").split(/\s+/)].find((t) => t && /^https?:\/\//i.test(t));
+const sharedText = shared.get("text")?.trim();
+if (sharedLink || sharedText) {
+  history.replaceState(null, "", location.pathname);
+  $("input").value = sharedLink ?? sharedText;
+  $("form").requestSubmit();
+}
+
+if ("serviceWorker" in navigator) {
+  // The first visit has to load twice: only then may voices use several processor cores.
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (!crossOriginIsolated && !doc && !$("input").value && !sessionStorage.getItem("reloaded")) {
+      sessionStorage.setItem("reloaded", "1");
+      location.reload();
+    }
+  });
+  navigator.serviceWorker.register("./sw.js").catch(() => {});
+}

@@ -1,0 +1,23 @@
+{
+  "name": "aloud-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test \"test/*.test.js\""
+  },
+  "dependencies": {
+    "@breezystack/lamejs": "^1.2.7",
+    "@mozilla/readability": "^0.6.0",
+    "fflate": "^0.8.4",
+    "mammoth": "^1.13.1",
+    "onnxruntime-web": "^1.31.1",
+    "pdfjs-dist": "^6.5.438",
+    "phonemizer": "^1.2.1",
+    "tinyld": "^1.3.4"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "linkedom": "^0.18.15"
+  }
+}
