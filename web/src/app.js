@@ -44,15 +44,16 @@ function explain(error) {
   return error instanceof ExtractError ? error.message : "Something went wrong while opening that. Try pasting the text instead.";
 }
 
-async function openText(read) {
+async function openText(read, keep = true) {
   $("problem").hidden = true;
   $("go").disabled = $("pick").disabled = true;
   try {
     const opened = await read();
     trip++;
-    history.pushState({}, "", "./?last");
-    store.set("last", { doc: opened });
+    history.pushState({}, "", keep ? "./?last" : "./?sample");
+    if (keep) store.set("last", { doc: opened });
     showReader(opened);
+    return true;
   } catch (error) {
     showStart();
     $("problem").textContent = explain(error);
@@ -64,6 +65,39 @@ async function openText(read) {
 
 function openFile(file) {
   if (file) openText(() => fromFile(file));
+}
+
+// A page to try at once, from the first chapter of a book about books.
+const SAMPLE = [
+  "Alice was beginning to get very tired of sitting by her sister on the bank, and of having nothing to do.",
+  "Once or twice she had peeped into the book her sister was reading, but it had no pictures or conversations in it.",
+  "\u201cAnd what is the use of a book,\u201d thought Alice, \u201cwithout pictures or conversations?\u201d",
+];
+const sampleDoc = async () => ({ ...await fromText(SAMPLE.join(" "), "Alice\u2019s Adventures in Wonderland"), source: "sample" });
+SAMPLE.forEach((text, i) => {
+  const span = document.createElement("span");
+  span.textContent = text;
+  if (i === 1) span.className = "on";
+  span.addEventListener("click", () => playSample(text));
+  $("sample").append(span, " ");
+});
+async function playSample(text) {
+  if (await openText(sampleDoc, false)) play(Math.max(0, sentences.findIndex((s) => s.text.startsWith(text.slice(0, 20)))));
+}
+$("sample-play").addEventListener("click", () => playSample(SAMPLE[0]));
+// One bar per word, as tall as the word is long; the words already heard are lit.
+{
+  const words = SAMPLE.join(" ").split(" ");
+  const heard = SAMPLE[0].split(" ").length + 6;
+  $("bars").setAttribute("viewBox", `0 0 ${words.length * 6} 40`);
+  $("bars").setAttribute("preserveAspectRatio", "none");
+  words.forEach((word, i) => {
+    const bar = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+    const tall = Math.min(40, 5 + word.length * 3.6);
+    for (const [name, value] of Object.entries({ x: i * 6, y: (40 - tall) / 2, width: 2.6, height: tall })) bar.setAttribute(name, value);
+    if (i < heard) bar.setAttribute("class", "heard");
+    $("bars").append(bar);
+  });
 }
 
 $("form").addEventListener("submit", (event) => {
@@ -159,6 +193,7 @@ async function browse(url, andPlay = false) {
     await web.display(frame, html);
     if (mine !== trip) return;
     const shown = frame.contentWindow;
+    shown.document.documentElement.style.zoom = look.size;
     web.uncover(shown);
     listen(shown, key);
     $("loading").hidden = true;
@@ -263,6 +298,7 @@ function route() {
   const last = store.get("last");
   trip++;
   if (/^https?:/i.test(url ?? "")) browse(url);
+  else if (new URLSearchParams(location.search).has("sample")) sampleDoc().then(showReader);
   else if (new URLSearchParams(location.search).has("last") && last?.doc) showReader(last.doc, store.get("position") ?? 0);
   else showStart();
 }
@@ -278,6 +314,7 @@ function setView(view) {
   document.body.classList.toggle("browsing", view === "web");
   const url = new URLSearchParams(location.search).get("url");
   $("reader-toggle").hidden = !url || view === "start" || Boolean(pages.get(url.replace(/#.*/, ""))?.doc);
+  $("width-row").hidden = view !== "reader";
   $("reader-toggle").setAttribute("aria-pressed", String(view === "reader"));
   if (view === "reader") $("address").value = short(url);
   if (view !== "web") { win = null; freshFrame(); }
@@ -292,17 +329,25 @@ function showStart() {
   document.title = "Aloud";
   const saved = store.get("last");
   $("resume").hidden = !saved?.doc;
-  if (saved?.doc) $("resume").textContent = `Continue: ${saved.doc.title}`;
+  if (saved?.doc) label($("resume"), saved.doc.title, "Your text");
   $("sites").replaceChildren(...(store.get("sites") ?? []).map(({ url, title }) => {
     const button = document.createElement("button");
     button.type = "button";
-    button.className = "quiet";
-    button.textContent = title;
-    button.title = url;
+    button.className = "place";
+    label(button, title, new URL(url).hostname.replace(/^www\./, ""));
     button.addEventListener("click", () => visit(url));
     return button;
   }));
-  $("sites-row").hidden = !$("sites").children.length;
+  $("again").hidden = !$("sites").children.length && $("resume").hidden;
+  scrollTo(0, 0);
+}
+
+function label(button, title, from) {
+  const [name, place] = [document.createElement("strong"), document.createElement("span")];
+  name.textContent = title;
+  name.dir = "auto";
+  place.textContent = from;
+  button.replaceChildren(name, place);
 }
 
 function showReader(opened, position = 0, andPlay = false) {
@@ -314,7 +359,8 @@ function showReader(opened, position = 0, andPlay = false) {
   const article = $("article");
   article.replaceChildren();
   article.lang = doc.language;
-  article.dir = doc.rtl ? "rtl" : "ltr";
+  article.dir = $("reader").dir = doc.rtl ? "rtl" : "ltr";
+  const headings = [];
 
   const make = (tag, className, text) => {
     const el = document.createElement(tag);
@@ -327,6 +373,7 @@ function showReader(opened, position = 0, andPlay = false) {
   doc.blocks.forEach((block, b) => {
     const el = make(block.isTitle ? "h1" : tags[block.type], block.type === "item" ? "item" : "");
     el.dir = "auto";
+    if (block.type === "heading" && !block.isTitle && block.sentences.length) headings.push([block.sentences.join(" "), sentences.length]);
     block.sentences.forEach((text) => {
       const span = make("span", "s", text);
       span.dataset.i = sentences.length;
@@ -335,6 +382,18 @@ function showReader(opened, position = 0, andPlay = false) {
     });
     article.append(el);
   });
+  $("contents").hidden = headings.length < 3;
+  $("contents").replaceChildren(...headings.map(([text, first]) => {
+    const link = make("button", "", text);
+    link.type = "button";
+    link.dir = "auto";
+    link.dataset.first = first;
+    link.addEventListener("click", () => {
+      sentences[first].el.scrollIntoView({ block: "start" });
+      go(first);
+    });
+    return link;
+  }));
   scrollTo(0, 0);
   begin(doc, position, position > 0);
   if (andPlay) play(current);
@@ -379,12 +438,15 @@ function mark(scroll = true) {
   } else {
     document.querySelector(".s.on")?.classList.remove("on");
     el.classList.add("on");
+    const links = [...$("contents").children];
+    const here = links.findLast((link) => Number(link.dataset.first) <= current);
+    links.forEach((link) => link.toggleAttribute("aria-current", link === here));
     if (!doc.source) store.set("position", current);
   }
   if (scroll && el) {
     const box = el.getBoundingClientRect();
     const floor = innerHeight - $("player").offsetHeight;
-    if (box.top < 60 || box.bottom > floor - 40) {
+    if (box.top < 84 || box.bottom > floor - 40) {
       scrollTo({ top: scrollY + box.top - floor * 0.3, behavior: calm ? "auto" : "smooth" });
     }
   }
@@ -418,23 +480,71 @@ function drawStrip() {
   const style = getComputedStyle(canvas);
   const probe = (name) => { canvas.style.color = `var(${name})`; const c = style.color; canvas.style.color = ""; return c; };
   const [heard, ahead] = [probe("--blue"), probe("--line")];
-  const bars = Math.min(sentences.length, Math.floor(width / 5));
-  const step = width / bars;
+  const bars = Math.floor(width / 6);
+  const n = sentences.length;
   const peak = Math.max(...sentences.map((s) => s.text.length).slice(0, 5000));
-  const now = Math.floor((current * bars) / sentences.length);
+  const first = Math.floor((current * bars) / n);
+  const last = Math.max(first, Math.ceil(((current + 1) * bars) / n) - 1);
   for (let b = 0; b < bars; b++) {
-    const from = Math.floor((b * sentences.length) / bars);
-    const to = Math.max(from + 1, Math.floor(((b + 1) * sentences.length) / bars));
-    let longest = 0;
-    for (let i = from; i < to; i++) longest = Math.max(longest, sentences[i].text.length);
-    const tall = Math.max(b === now ? 14 : 5, Math.min(1, longest / peak) * height);
-    g.fillStyle = b <= now ? heard : ahead;
-    g.globalAlpha = b < now ? 0.45 : 1;
-    g.fillRect(doc.rtl ? width - (b + 1) * step : b * step, (height - tall) / 2, Math.max(1, step - 2), tall);
+    const from = Math.floor((b * n) / bars);
+    let share;
+    if (n >= bars) { // several sentences to a bar: the longest decides
+      const to = Math.floor(((b + 1) * n) / bars);
+      share = Math.max(...sentences.slice(from, Math.max(from + 1, to)).map((s) => s.text.length)) / peak;
+    } else { // several bars to a sentence: its words decide
+      const words = sentences[from].text.split(" ");
+      share = words[Math.floor(((b * n) / bars - from) * words.length)].length / 11;
+    }
+    const tall = Math.max(4, Math.min(1, share) * height);
+    g.fillStyle = b <= last ? heard : ahead;
+    g.globalAlpha = b < first ? 0.4 : 1;
+    g.fillRect(doc.rtl ? width - b * 6 - 3 : b * 6, (height - tall) / 2, 3, tall);
   }
 }
 new ResizeObserver(drawStrip).observe($("strip"));
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", drawStrip);
+
+// --- text size, page width and colours -------------------------------------------
+
+const SIZES = [0.8, 0.9, 1, 1.15, 1.3, 1.5, 1.75, 2];
+const look = { size: 1, width: "full", theme: "auto", ...store.get("look") };
+if (!SIZES.includes(look.size)) look.size = 1;
+
+function applyLook() {
+  const root = document.documentElement;
+  root.style.setProperty("--size", look.size);
+  root.dataset.width = look.width;
+  root.dataset.theme = look.theme;
+  if (win) win.document.documentElement.style.zoom = look.size;
+  $("size").textContent = `${Math.round(look.size * 100)}%`;
+  $("smaller").disabled = look.size === SIZES[0];
+  $("larger").disabled = look.size === SIZES.at(-1);
+  document.querySelectorAll("[data-look] button").forEach((button) =>
+    button.setAttribute("aria-pressed", String(look[button.parentElement.dataset.look] === button.value)));
+}
+function changeLook(name, value) {
+  look[name] = value;
+  store.set("look", look);
+  applyLook();
+  if (doc) mark(); // the place being read may have moved off the screen
+}
+const resize = (by) => { const to = SIZES[SIZES.indexOf(look.size) + by]; if (to) changeLook("size", to); };
+$("smaller").addEventListener("click", () => resize(-1));
+$("larger").addEventListener("click", () => resize(1));
+document.querySelectorAll("[data-look] button").forEach((button) =>
+  button.addEventListener("click", () => changeLook(button.parentElement.dataset.look, button.value)));
+
+function showLook(open) {
+  $("look").hidden = !open;
+  $("look-button").setAttribute("aria-expanded", String(open));
+}
+$("look-button").addEventListener("click", () => showLook($("look").hidden));
+addEventListener("pointerdown", (event) => { if (!event.target.closest(".look")) showLook(false); });
+addEventListener("blur", () => showLook(false)); // a click inside the web page
+addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !$("look").hidden) { showLook(false); $("look-button").focus(); }
+});
+applyLook();
 
 $("strip").addEventListener("click", (event) => {
   const box = $("strip").getBoundingClientRect();

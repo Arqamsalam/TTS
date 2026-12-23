@@ -9,6 +9,8 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#1d3fbb">
+<link rel="preload" href="fonts/hanken-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/literata-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 <script src="app.js" type="module"></script>
 </head>
@@ -19,53 +21,87 @@
     <button class="icon" id="back-page" type="button" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M14.5 5.5 8 12l6.5 6.5"/></svg></button>
     <button class="icon" id="forward-page" type="button" aria-label="Forward"><svg viewBox="0 0 24 24"><path d="M9.5 5.5 16 12l-6.5 6.5"/></svg></button>
     <form class="address" id="address-form" role="search">
-      <input id="address" type="text" inputmode="url" enterkeyhint="go" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Web address, or words to look up on Wikipedia" placeholder="Web address, or words to look up on Wikipedia">
+      <input id="address" type="text" inputmode="url" enterkeyhint="go" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Web address, or words to look up on Wikipedia" placeholder="Website or topic">
     </form>
     <button class="quiet" id="reader-toggle" type="button" aria-pressed="false">Text only</button>
   </div>
+  <div class="look">
+    <button class="quiet" id="look-button" type="button" aria-expanded="false" aria-controls="look"><span class="aa" aria-hidden="true">A<b>A</b></span><span class="look-name">Text size</span></button>
+    <div class="look-panel" id="look" hidden>
+      <div class="look-row"><span id="size-name">Text size</span>
+        <div class="stepper" role="group" aria-labelledby="size-name">
+          <button id="smaller" type="button" aria-label="Smaller text">A</button>
+          <output id="size">100%</output>
+          <button id="larger" type="button" aria-label="Larger text">A</button>
+        </div></div>
+      <div class="look-row" id="width-row"><span id="width-name">Page width</span>
+        <div class="choice" role="group" aria-labelledby="width-name" data-look="width"><button type="button" value="full">Full</button><button type="button" value="narrow">Narrow</button></div></div>
+      <div class="look-row"><span id="theme-name">Colours</span>
+        <div class="choice" role="group" aria-labelledby="theme-name" data-look="theme"><button type="button" value="auto">Auto</button><button type="button" value="light">Light</button><button type="button" value="dark">Dark</button></div></div>
+    </div>
+  </div>
 </header>
 
-<main id="start" class="start">
-  <h1>Listen to anything you can read</h1>
-  <form class="browse" id="browse-form" role="search">
-    <input id="browse-input" type="text" inputmode="url" enterkeyhint="go" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Web address, or words to look up on Wikipedia" placeholder="Web address, or words to look up on Wikipedia" autofocus>
-    <button class="primary" type="submit">Go</button>
-  </form>
-  <p class="hint">Browse as usual. Click any text on a page to hear it from there; links open the next page.</p>
-  <div class="sites" id="sites-row" hidden><h2>Visited</h2><div id="sites"></div></div>
-  <h2>Or listen to your own text or file</h2>
-  <form id="form" class="intake">
-    <label class="hidden" for="input">Text</label>
-    <textarea id="input" rows="3" dir="auto" placeholder="Paste some text"></textarea>
-    <div class="intake-row">
-      <button class="quiet" id="pick" type="button">Choose a file</button>
-      <button class="primary" id="go" type="submit">Listen</button>
+<main id="start" class="start" hidden>
+  <section class="hero">
+    <div class="intro">
+      <h1>Listen to anything you can read</h1>
+      <p>Open a website, or type a topic to find it on Wikipedia. Then click any sentence to hear it from there.</p>
+      <form class="browse" id="browse-form" role="search">
+        <input id="browse-input" type="text" inputmode="url" enterkeyhint="go" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Web address, or words to look up on Wikipedia" placeholder="Website or topic" autofocus>
+        <button class="primary" type="submit">Open</button>
+      </form>
     </div>
-  </form>
-  <input id="file" type="file" hidden accept=".pdf,.docx,.epub,.txt,.md,.markdown,.html,.htm">
-  <p class="hint">PDF, Word, EPUB, web page or text files. You can also drop one anywhere on this page.</p>
-  <p class="problem" id="problem" role="alert" hidden></p>
-  <button class="resume" id="resume" type="button" hidden></button>
-  <section class="windows" id="windows">
-    <div><h2>Listen in any program</h2>
-    <p>Aloud for Windows reads whatever you highlight, in Word, PDFs, email and more. Press Ctrl+Alt+A to hear it.</p>
-    <p class="fine">Windows 10 or 11. Windows may warn that the program is not signed: choose More info, then Run anyway.</p></div>
-    <a class="primary" href="https://github.com/Arqamsalam/TTS/releases/latest/download/Aloud-Setup.exe">Download for Windows</a>
+    <div class="sample">
+      <p class="sample-text" id="sample" lang="en"></p>
+      <div class="sample-foot"><svg class="bars" id="bars" aria-hidden="true"></svg><button id="sample-play" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 4.5v15L20 12z"/></svg>Hear this page</button></div>
+    </div>
   </section>
-  <div class="notes">
-    <p><a class="quiet bookmark" id="bookmark" href="#">Listen to this page</a> <span class="bookmark-help" id="bookmark-help">Drag this to your bookmarks bar, then click it on any website to hear that page.</span>
-    <span class="share-help">On Android, install this site from the browser menu and Aloud appears when you share a page.</span></p>
-    <p>Files and pasted text stay on your device, unless you choose a voice marked online. Web pages are fetched through <a href="https://jina.ai/reader" rel="noreferrer">Jina Reader</a>, which sees their addresses.</p>
-  </div>
+
+  <section class="band again" id="again" hidden>
+    <h2>Pick up where you left off</h2>
+    <div class="places"><button class="place" id="resume" type="button" hidden></button><div id="sites"></div></div>
+  </section>
+
+  <section class="band own">
+    <form id="form">
+      <h2><label for="input">Paste your own text</label></h2>
+      <textarea id="input" rows="6" dir="auto" placeholder="Paste some text"></textarea>
+      <div class="own-row"><p class="problem" id="problem" role="alert" hidden></p><button class="primary" id="go" type="submit">Listen</button></div>
+    </form>
+    <div class="file">
+      <h2>Open a file</h2>
+      <button class="file-drop" id="pick" type="button">
+        <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M12 5h16l9 9v29H12z"/><path d="M28 5v9h9M19 25v6M24.5 21v14M30 25v6"/></svg>
+        <span><strong>Choose a file</strong><span class="drop-help"> or drop it anywhere on this page</span></span>
+        <span class="fine">PDF, Word, EPUB, web page or text</span>
+      </button>
+    </div>
+    <input id="file" type="file" hidden accept=".pdf,.docx,.epub,.txt,.md,.markdown,.html,.htm">
+  </section>
+
+  <section class="band windows" id="windows">
+    <div><h2>Listen in any program</h2>
+    <p>Aloud for Windows reads whatever you highlight in Word, PDFs, email and more. Press Ctrl+Alt+A to hear it.</p></div>
+    <div class="get"><a class="primary" href="https://github.com/Arqamsalam/TTS/releases/latest/download/Aloud-Setup.exe">Download for Windows</a>
+    <p class="fine">Windows 10 or 11. Windows may warn that the program is not signed: choose More info, then Run anyway.</p></div>
+  </section>
+
+  <footer class="band notes">
+    <div class="bookmark-help"><h2>Hear the page you are on</h2><p id="bookmark-help">Drag this button to your bookmarks bar, then click it on any website.</p><a class="quiet bookmark" id="bookmark" href="#">Listen to this page</a></div>
+    <div class="share-help"><h2>Share to Aloud</h2><p>On Android, install this site from the browser menu and Aloud appears when you share a page.</p></div>
+    <div><h2>What stays private</h2><p>Files and pasted text stay on your device, unless you choose a voice marked online. Web pages are fetched through <a href="https://jina.ai/reader" rel="noreferrer">Jina Reader</a>, which sees their addresses.</p></div>
+  </footer>
 </main>
 
 <main id="reader" class="reader" hidden>
+  <nav class="contents" id="contents" aria-label="Contents" hidden></nav>
   <article id="article"></article>
 </main>
 
 <main id="web" class="web" hidden>
   <iframe id="frame" title="Web page" referrerpolicy="no-referrer"></iframe>
-  <p class="loading" id="loading" role="status" hidden>Opening the page…</p>
+  <p class="loading" id="loading" role="status" hidden><span class="line"></span>Opening the page…</p>
   <div class="page-problem" id="page-problem" role="alert" hidden><p></p><button class="quiet" id="retry" type="button">Try again</button><a id="original" target="_blank" rel="noreferrer">Open the original</a></div>
 </main>
 

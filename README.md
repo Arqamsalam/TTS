@@ -30,7 +30,10 @@ Computers start with Kokoro for English and phones with their own voices. MP3s c
 
 Type an address, or a few words to look them up on Wikipedia. The page opens inside Aloud with its own look.
 Click any text to hear it from there. Click a link to go to the next page; if something was being read, reading
-carries on there. Back and forward work, and **Text only** shows just the article.
+carries on there. Back and forward work, and **Text only** shows just the article, across the whole width.
+
+**Text size**, at the top right, makes the text larger or smaller, sets a full or narrow page, and switches between
+light and dark. Aloud remembers it.
 
 Pages are shown with their scripts removed, which keeps visitors safe but means that signing in, videos, and
 sites that work like apps do not function. General web search is not included.

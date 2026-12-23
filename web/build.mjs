@@ -21,10 +21,17 @@ await build({
 for (const file of ["ort-wasm-simd-threaded.mjs", "ort-wasm-simd-threaded.wasm"]) {
   await cp(new URL(`onnxruntime-web/dist/${file}`, modules), new URL(`ort/${file}`, out));
 }
+await mkdir(new URL("fonts/", out));
+for (const [family, name] of [["literata", "literata"], ["hanken-grotesk", "hanken"]]) {
+  for (const part of ["latin", "latin-ext"]) {
+    await cp(new URL(`@fontsource-variable/${family}/files/${family}-${part}-wght-normal.woff2`, modules), new URL(`fonts/${name}-${part}.woff2`, out));
+  }
+  await cp(new URL(`@fontsource-variable/${family}/LICENSE`, modules), new URL(`fonts/${name}-LICENSE.txt`, out));
+}
 await cp(new URL("./public/", import.meta.url), out, { recursive: true });
 
 const files = (await readdir(out, { recursive: true })).sort();
-const early = files.filter((f) => /\.(js|css|svg)$/.test(f) && !["sw.js", "pdf.worker.js"].includes(f));
+const early = files.filter((f) => /\.(js|css|svg|woff2)$/.test(f) && !["sw.js", "pdf.worker.js"].includes(f));
 const hash = createHash("sha256");
 for (const file of files) {
   if (/\.(js|mjs|css|html)$/.test(file)) hash.update(await readFile(new URL(file, out)));

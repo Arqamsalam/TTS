@@ -1,9 +1,9 @@
 // Keeps the site working offline, and isolates the page so voices may use several cores.
 // "credentialless" lets web pages shown inside Aloud keep their pictures and styles. Safari ignores it,
 // so voices there use one core, and everything else works the same.
-const CACHE = "aloud-site-4a1200c8a7bc";
+const CACHE = "aloud-site-da285597aaed";
 
-const FILES = ["./","app.js","chunks/browser-FWCEYYQ2.js","chunks/chunk-AMNRAVVD.js","chunks/chunk-HDJXJYGR.js","chunks/lamejs-K62CLVEI.js","chunks/mammoth.browser-QDWFLZP3.js","chunks/ort.webgpu.bundle.min-QNRBKYZT.js","chunks/pdf-PDBUXMY7.js","chunks/readability-G4VMUPW4.js","chunks/tinyld.light.node-KCUFEQ4N.js","icon.svg","style.css","worker.js"]; // the build adds the rest, apart from the large voice engine
+const FILES = ["./","app.js","chunks/browser-FWCEYYQ2.js","chunks/chunk-AMNRAVVD.js","chunks/chunk-HDJXJYGR.js","chunks/lamejs-K62CLVEI.js","chunks/mammoth.browser-QDWFLZP3.js","chunks/ort.webgpu.bundle.min-QNRBKYZT.js","chunks/pdf-PDBUXMY7.js","chunks/readability-G4VMUPW4.js","chunks/tinyld.light.node-KCUFEQ4N.js","fonts/hanken-latin-ext.woff2","fonts/hanken-latin.woff2","fonts/literata-latin-ext.woff2","fonts/literata-latin.woff2","icon.svg","style.css","worker.js"]; // the build adds the rest, apart from the large voice engine
 
 self.addEventListener("install", (event) => {
   self.skipWaiting();
