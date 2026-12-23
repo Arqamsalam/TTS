@@ -16,12 +16,13 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: requirements-helper.txt
-      - run: pip install -r requirements-helper.txt pytest pyinstaller
+      - run: pip install -r requirements-helper.txt pytest pyinstaller pip-licenses
       - run: python -m pytest -q tests/test_helper.py
       - name: Make the program
         run: |
           mkdir build -Force
           python -c "from helper.main import picture; picture().save('build/aloud.ico', sizes=[(16,16),(32,32),(48,48),(256,256)])"
+          pip-licenses --with-license-file --no-license-path --with-urls --format=plain-vertical --output-file build/Licences.txt
           pyinstaller --noconfirm --windowed --name Aloud --icon build/aloud.ico --paths . --collect-all kokoro_onnx --collect-all espeakng_loader --collect-all phonemizer --collect-all language_tags --collect-all langdetect --collect-all segments --collect-all csvw --hidden-import pystray._win32 helper/__main__.py
       - name: Make the installer
         run: |
@@ -40,3 +41,28 @@ jobs:
         with:
           name: Aloud-Setup
           path: dist/Aloud-Setup.exe
+  publish:
+    # Publishes once per version number, and only what passed the checks above.
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Aloud-Setup
+      - run: |
+          version=$(sed -n 's/^AppVersion=//p' helper/installer.iss | tr -d '\r')
+          if gh release view "v$version" > /dev/null 2>&1; then
+            echo "Version $version is already published"
+          else
+            gh release create "v$version" Aloud-Setup.exe --target "$GITHUB_SHA" --title "Aloud for Windows $version" --notes "Highlight text in any program, press Ctrl+Alt+A, and listen. For Windows 10 and 11.
+
+          Run Aloud-Setup.exe. It is not signed, so Windows may warn you: choose More info, then Run anyway. The first start downloads the voice, about 330 MB.
+
+          Aloud includes free components such as eSpeak NG (GPL 3). Their licences are installed with it as Licences.txt, and the source of Aloud is in this repository."
+          fi

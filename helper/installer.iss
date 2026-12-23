@@ -2,7 +2,8 @@
 [Setup]
 AppId={{7E1C6B0E-5C0B-4B56-9C1F-0A10D6A10D01}
 AppName=Aloud
-AppVersion=1.0
+; Raise this number to publish a new download.
+AppVersion=1.0.0
 DefaultDirName={autopf}\Aloud
 PrivilegesRequired=lowest
 DisableProgramGroupPage=yes
@@ -21,6 +22,7 @@ Name: startup; Description: "Start Aloud when Windows starts"
 
 [Files]
 Source: "..\dist\Aloud\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
+Source: "..\build\Licences.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{userprograms}\Aloud"; Filename: "{app}\Aloud.exe"

@@ -69,9 +69,8 @@ A small program that works everywhere on your computer, not only in the browser.
 
 ### Install it
 
-1. Sign in to GitHub and open the latest green run on the
-   [Aloud for Windows](https://github.com/Arqamsalam/TTS/actions/workflows/windows.yml) page.
-2. Under **Artifacts**, download **Aloud-Setup**, open the zip and run `Aloud-Setup.exe`.
+1. Download [Aloud-Setup.exe](https://github.com/Arqamsalam/TTS/releases/latest/download/Aloud-Setup.exe).
+2. Run it.
 3. Windows may warn that it does not know who made it, because the program is not signed. Choose **More info**, then **Run anyway**.
 
 It needs Windows 10 or 11 and no administrator password. The first time, it downloads the voice (about 330 MB).
@@ -90,6 +89,7 @@ Afterwards English works without internet. Aloud lives next to the clock; click 
 
 `helper/windows.py` talks to Windows, `helper/reader.py` picks voices and plays them, `helper/bar.py` is what you see.
 Every change is built and tried out on a real Windows desktop by `.github/workflows/windows.yml`.
+To publish a new download, raise `AppVersion` in `helper/installer.iss`.
 To run it from source: `pip install -r requirements-helper.txt`, then `python -m helper`.
 
 ---
