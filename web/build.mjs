@@ -23,10 +23,14 @@ for (const file of ["ort-wasm-simd-threaded.mjs", "ort-wasm-simd-threaded.wasm"]
 }
 await cp(new URL("./public/", import.meta.url), out, { recursive: true });
 
+const files = (await readdir(out, { recursive: true })).sort();
+const early = files.filter((f) => /\.(js|css|svg)$/.test(f) && !["sw.js", "pdf.worker.js"].includes(f));
 const hash = createHash("sha256");
-for (const file of (await readdir(out, { recursive: true })).sort()) {
+for (const file of files) {
   if (/\.(js|mjs|css|html)$/.test(file)) hash.update(await readFile(new URL(file, out)));
 }
 const sw = new URL("sw.js", out);
-await writeFile(sw, (await readFile(sw, "utf8")).replace("BUILD", hash.digest("hex").slice(0, 12)));
+await writeFile(sw, (await readFile(sw, "utf8"))
+  .replace("BUILD", hash.digest("hex").slice(0, 12))
+  .replace('["./"]', JSON.stringify(["./", ...early])));
 await writeFile(new URL(".nojekyll", out), "");

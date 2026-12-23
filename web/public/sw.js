@@ -3,7 +3,12 @@
 // so voices there use one core, and everything else works the same.
 const CACHE = "aloud-site-BUILD";
 
-self.addEventListener("install", () => self.skipWaiting());
+const FILES = ["./"]; // the build adds the rest, apart from the large voice engine
+
+self.addEventListener("install", (event) => {
+  self.skipWaiting();
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FILES)));
+});
 self.addEventListener("activate", (event) => event.waitUntil((async () => {
   for (const key of await caches.keys()) if (key.startsWith("aloud-site-") && key !== CACHE) await caches.delete(key);
   await self.clients.claim();
