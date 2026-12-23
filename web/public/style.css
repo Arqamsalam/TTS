@@ -48,6 +48,14 @@ h1 { margin: 0 0 28px; font-size: clamp(1.9rem, 5.4vw, 2.9rem); line-height: 1.1
 #reader-toggle { flex: none; }
 #reader-toggle[aria-pressed=true] { background: var(--blue); border-color: var(--blue); color: var(--on-blue); }
 
+.windows { display: flex; align-items: center; gap: 24px; margin-top: 44px; padding: 20px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
+.start .windows h2 { margin: 0 0 6px; }
+.windows p { margin: 0; }
+.windows .fine { margin-top: 6px; color: var(--soft); font-size: .9rem; }
+.windows a { flex: none; display: inline-flex; align-items: center; text-decoration: none; }
+@media (max-width: 600px) { .windows { flex-direction: column; align-items: flex-start; gap: 16px; } }
+@media (hover: none) and (pointer: coarse) { .windows { display: none; } } /* phones and tablets cannot run it */
+
 .browsing { height: 100dvh; overflow: hidden; }
 .web { flex: 1; min-height: 0; position: relative; border-top: 1px solid var(--line); }
 .web iframe { display: block; width: 100%; height: 100%; border: 0; background: #fff; color-scheme: light; }
