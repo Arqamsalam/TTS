@@ -16,17 +16,16 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: requirements-helper.txt
-      - run: pip install -r requirements-helper.txt pytest pyinstaller pip-licenses
+      - run: pip install -r requirements-helper.txt pytest pyinstaller
       - run: python -m pytest -q tests/test_helper.py
       - name: Make the program
         run: |
           mkdir build -Force
           python -c "from helper.main import picture; picture().save('build/aloud.ico', sizes=[(16,16),(32,32),(48,48),(256,256)])"
-          pip-licenses --with-license-file --no-license-path --with-urls --format=plain-vertical --output-file build/Licences.txt
+          python helper/licences.py build/Licences.txt
           pyinstaller --noconfirm --windowed --name Aloud --icon build/aloud.ico --paths . --collect-all kokoro_onnx --collect-all espeakng_loader --collect-all phonemizer --collect-all language_tags --collect-all langdetect --collect-all segments --collect-all csvw --hidden-import pystray._win32 helper/__main__.py
       - name: Make the installer
         run: |
-          choco install innosetup -y --no-progress
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q helper\installer.iss
       - name: Install it and use it
         run: |
