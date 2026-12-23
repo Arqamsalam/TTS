@@ -954,7 +954,7 @@ if (sharedLink || sharedText) {
 if ("serviceWorker" in navigator) {
   // The first visit has to load twice: only then may voices use several processor cores.
   navigator.serviceWorker.addEventListener("controllerchange", () => {
-    if (!crossOriginIsolated && !isSafari && !$("start").hidden && !$("input").value && !$("browse-input").value && !sessionStorage.getItem("reloaded")) {
+    if (!crossOriginIsolated && !isSafari && !$("start").hidden && !$("input").value && !sessionStorage.getItem("reloaded")) {
       sessionStorage.setItem("reloaded", "1");
       location.reload();
     }
