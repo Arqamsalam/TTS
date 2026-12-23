@@ -37,11 +37,7 @@ class FakeSpeaker(r.Speaker):
     def play(self, audio, stopped):
         self.playing += 1
         self.most = max(self.most, self.playing)
-        for _ in range(len(audio) // (v.RATE // 20)):
-            super().play(audio[:10], stopped)
-            if stopped.is_set():
-                break
-            time.sleep(0.05)
+        super().play(audio, stopped)
         self.playing -= 1
 
 

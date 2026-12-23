@@ -26,7 +26,7 @@ results = []
 
 def check(name: str, good: bool, detail="") -> None:
     results.append(good)
-    print(f"::{'notice' if good else 'error'} title={'ok' if good else 'FAILED'}: {name}::{detail}", flush=True)
+    print(f"::{'notice' if good else 'error'} title={'ok' if good else 'FAILED'}: {name}::{detail or '-'}", flush=True)
 
 
 def wait_for(report: Path, kind: str, after: int = 0, seconds: float = 20):
@@ -96,6 +96,13 @@ def main() -> None:
     index, text = wait_for(report, "text", seen)
     check("nothing highlighted is harmless", index is not None and text == "", text)
     empty.kill()
+
+    arabic = target("قال لي صديقي إن الكتاب جميل جدا ويستحق القراءة.")
+    seen = len(report.read_text("utf-8").splitlines())
+    desk.press(*keys)
+    index, text = wait_for(report, "needs-online", seen)
+    check("asks before sending Arabic online", index is not None, text)
+    arabic.kill()
 
     second = subprocess.Popen([sys.argv[1]])
     time.sleep(8)

@@ -1,6 +1,7 @@
 """Reads text aloud: picks a voice for each sentence, prepares a few ahead, and plays them."""
 import asyncio
 import threading
+import time
 
 import numpy as np
 import soundfile
@@ -88,6 +89,8 @@ class Speaker:
                 return
             if self._stream:
                 self._stream.write(audio[start: start + v.RATE // 20].reshape(-1, 1))
+            else:
+                time.sleep(0.05)
 
 
 class Reader:

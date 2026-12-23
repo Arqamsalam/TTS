@@ -59,6 +59,41 @@ Other licences are in the `*.LEGAL.txt` files beside the code.
 
 ---
 
+# Aloud for Windows: listen to anything you highlight
+
+A small program that works everywhere on your computer, not only in the browser.
+
+1. Highlight text in any program: Word, a PDF, an email, an ebook.
+2. Press **Ctrl+Alt+A**.
+3. A small bar appears and reads it. Press the same keys again to stop, or highlight something else and press them to switch.
+
+### Install it
+
+1. Sign in to GitHub and open the latest green run on the
+   [Aloud for Windows](https://github.com/Arqamsalam/TTS/actions/workflows/windows.yml) page.
+2. Under **Artifacts**, download **Aloud-Setup**, open the zip and run `Aloud-Setup.exe`.
+3. Windows may warn that it does not know who made it, because the program is not signed. Choose **More info**, then **Run anyway**.
+
+It needs Windows 10 or 11 and no administrator password. The first time, it downloads the voice (about 330 MB).
+Afterwards English works without internet. Aloud lives next to the clock; click its icon for the settings.
+
+### Good to know
+
+- **Privacy.** Aloud looks at text only when you press the shortcut, and does not watch your keyboard. English stays on your
+  computer unless you pick a voice marked online. Other languages use Microsoft's online voices, and Aloud asks before the first one.
+- **Your clipboard.** Aloud copies the highlighted text for a moment and then puts back what you had copied. If you turned on
+  Windows' clipboard history (Win+V), the text shows up there.
+- **Where it cannot help.** Books that forbid copying, pictures of text, and programs that run as administrator.
+- **Shortcut taken?** Aloud picks another one and tells you. You can also change it in the settings.
+
+### Working on it
+
+`helper/windows.py` talks to Windows, `helper/reader.py` picks voices and plays them, `helper/bar.py` is what you see.
+Every change is built and tried out on a real Windows desktop by `.github/workflows/windows.yml`.
+To run it from source: `pip install -r requirements-helper.txt`, then `python -m helper`.
+
+---
+
 # The desktop version
 
 This one runs on your own computer with Python. It adds Microsoft's online voices, which are not meant for public websites.
