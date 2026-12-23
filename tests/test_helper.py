@@ -1,0 +1,134 @@
+import json
+import threading
+import time
+import types
+
+import numpy as np
+import pytest
+import soundfile
+
+from app import voices as v
+from helper import reader as r
+
+EDGE = [{"id": f"edge:{x}", "engine": "edge", "locale": x} for x in ("ar-AE", "ar-SA", "fr-CA", "fr-FR", "tr-TR")]
+
+
+class FakeVoices:
+    def __init__(self, folder, slow=0.0):
+        self.kokoro = types.SimpleNamespace(start=lambda: None, state="ready", progress=0)
+        self.folder, self.slow, self.said = folder, slow, []
+
+    async def all(self):
+        return EDGE
+
+    async def speak(self, text, voice):
+        self.said.append((voice, text))
+        path = self.folder / f"{len(self.said)}.flac"
+        soundfile.write(path, np.zeros(int(v.RATE * (self.slow or 0.05)), np.float32), v.RATE)
+        return path, voice
+
+
+class FakeSpeaker(r.Speaker):
+    def __init__(self):
+        super().__init__(muted=True)
+        self.playing = 0
+        self.most = 0
+
+    def play(self, audio, stopped):
+        self.playing += 1
+        self.most = max(self.most, self.playing)
+        for _ in range(len(audio) // (v.RATE // 20)):
+            super().play(audio[:10], stopped)
+            if stopped.is_set():
+                break
+            time.sleep(0.05)
+        self.playing -= 1
+
+
+def make(tmp_path, slow=0.0, **settings):
+    events, ended = [], threading.Event()
+
+    def tell(kind, value):
+        events.append((kind, value))
+        if kind in ("done", "problem", "needs-online"):
+            ended.set()
+    reader = r.Reader({"voice": v.FALLBACK, "speed": 1, "online": False} | settings, tell, FakeSpeaker(), FakeVoices(tmp_path, slow))
+    return reader, events, ended
+
+
+def test_reads_every_sentence_in_order(tmp_path):
+    reader, events, ended = make(tmp_path)
+    reader.read("One is here. Two is here.\nThree is here. Four is here.")
+    assert ended.wait(10)
+    assert [x for kind, x in events if kind == "speaking"] == ["One is here.", "Two is here.", "Three is here.", "Four is here."]
+    assert events[-1] == ("done", "") and reader.text == ""
+
+
+def test_new_text_replaces_the_old_without_overlapping(tmp_path):
+    reader, events, ended = make(tmp_path, slow=2)
+    reader.read("The first text goes on. And on.")
+    while not any(k == "speaking" for k, _ in events):
+        time.sleep(0.01)
+    reader.read("The second text.")
+    assert ended.wait(10)
+    assert [x for kind, x in events if kind == "speaking"] == ["The first text goes on.", "The second text."]
+    assert reader.speaker.most == 1
+
+
+def test_stop_works_while_paused(tmp_path):
+    reader, events, _ = make(tmp_path, slow=2)
+    reader.read("A long sentence. Another one.")
+    while not any(k == "speaking" for k, _ in events):
+        time.sleep(0.01)
+    reader.pause(True)
+    time.sleep(0.2)
+    reader.stop()
+    time.sleep(0.5)
+    assert reader.speaker.playing == 0
+    assert [k for k, _ in events].count("speaking") == 1
+
+
+def test_private_text_never_goes_online_without_agreement(tmp_path):
+    reader, events, ended = make(tmp_path)
+    reader.read("قال لي صديقي إن الكتاب جميل جدا.")
+    assert ended.wait(10)
+    assert events[-1][0] == "needs-online" and reader.voices.said == []
+
+
+def test_uses_a_voice_in_the_language_once_agreed(tmp_path):
+    reader, events, ended = make(tmp_path, online=True)
+    reader.read("قال لي صديقي إن الكتاب جميل جدا.")
+    assert ended.wait(10)
+    assert reader.voices.said[0][0] == "edge:ar-SA"
+    assert r.pick_voice(EDGE, "fr") == "edge:fr-FR"
+    assert r.pick_voice(EDGE, "xx") is None
+
+
+def test_language_of_short_and_mixed_text():
+    assert r.language_of("Bonjour", "Bonjour") == "en"
+    french = "Le chat est assis devant la porte et regarde la pluie tomber sur le jardin."
+    assert r.language_of(french, french) == "fr"
+    english = "She opened the old book and read the first line: السلام عليكم ورحمة الله. Then she closed it."
+    assert r.language_of("Then she closed it.", english) == "en"
+    assert r.language_of("السلام عليكم ورحمة الله وبركاته", english) == "ar"
+
+
+@pytest.mark.parametrize("speed", [0.75, 1.25, 2])
+def test_speed_changes_length_but_not_pitch(speed):
+    tone = np.sin(2 * np.pi * 220 * np.arange(v.RATE * 2) / v.RATE).astype(np.float32)
+    out = r.stretch(tone, speed)
+    assert abs(len(out) - len(tone) / speed) < 5
+    middle = out[len(out) // 4: len(out) // 4 * 3]
+    loudest = np.argmax(np.abs(np.fft.rfft(middle * np.hanning(len(middle))))) * v.RATE / len(middle)
+    assert abs(loudest - 220) < 4
+    assert 0.6 < np.sqrt(np.mean(middle**2)) < 0.8
+
+
+def test_damaged_settings_fall_back(tmp_path):
+    pytest.importorskip("tkinter")
+    from helper.main import DEFAULTS, load_settings
+
+    file = tmp_path / "settings.json"
+    for content in ("", "[]", "{", json.dumps({"voice": "gone", "speed": 9})):
+        file.write_text(content)
+        assert load_settings(file) == DEFAULTS

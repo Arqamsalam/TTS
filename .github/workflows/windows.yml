@@ -1,0 +1,42 @@
+name: Aloud for Windows
+on:
+  push:
+    paths: [helper/**, app/voices.py, app/text.py, requirements-helper.txt, tests/test_helper.py, tests/windows_check.py, .github/workflows/windows.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-helper.txt
+      - run: pip install -r requirements-helper.txt pytest pyinstaller
+      - run: python -m pytest -q tests/test_helper.py
+      - name: Make the program
+        run: |
+          mkdir build -Force
+          python -c "from helper.main import picture; picture().save('build/aloud.ico', sizes=[(16,16),(32,32),(48,48),(256,256)])"
+          pyinstaller --noconfirm --windowed --name Aloud --icon build/aloud.ico --paths . --collect-all kokoro_onnx --collect-all espeakng_loader --collect-all phonemizer --collect-all language_tags --collect-all langdetect --collect-all segments --collect-all csvw --hidden-import pystray._win32 helper/__main__.py
+      - name: Make the installer
+        run: |
+          choco install innosetup -y --no-progress
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q helper\installer.iss
+      - name: Install it and use it
+        run: |
+          Start-Process dist\Aloud-Setup.exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES" -Wait
+          python tests/windows_check.py "$env:LOCALAPPDATA\Programs\Aloud\Aloud.exe"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: "*.png"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Aloud-Setup
+          path: dist/Aloud-Setup.exe

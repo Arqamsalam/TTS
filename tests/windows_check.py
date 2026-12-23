@@ -1,0 +1,112 @@
+"""Use the finished program on a real Windows desktop, the way a person would.
+
+    python tests/windows_check.py path/to/Aloud.exe
+"""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent.parent))
+from helper import windows as desk  # noqa: E402
+
+SENTENCE = "The grey heron stood very still beside the river. Then it caught a fish."
+TARGET = """
+import sys, tkinter as tk
+root = tk.Tk(); root.title("Some other program"); root.geometry("500x200+40+40"); root.attributes("-topmost", True)
+box = tk.Text(root); box.insert("1.0", sys.argv[1]); box.pack()
+if sys.argv[1]: box.tag_add("sel", "1.0", "end-1c")
+root.after(300, box.focus_force); root.mainloop()
+"""
+results = []
+
+
+def check(name: str, good: bool, detail="") -> None:
+    results.append(good)
+    print(f"::{'notice' if good else 'error'} title={'ok' if good else 'FAILED'}: {name}::{detail}", flush=True)
+
+
+def wait_for(report: Path, kind: str, after: int = 0, seconds: float = 20):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        lines = [json.loads(x) for x in report.read_text("utf-8").splitlines()] if report.exists() else []
+        for index, (k, value) in enumerate(lines[after:], after):
+            if k == kind:
+                return index, value
+        time.sleep(0.1)
+    return None, lines[-3:]
+
+
+def target(text: str) -> subprocess.Popen:
+    process = subprocess.Popen([sys.executable, "-c", TARGET, text])
+    time.sleep(3)
+    return process
+
+
+def screenshot(name: str) -> None:
+    from PIL import ImageGrab
+
+    ImageGrab.grab().save(name)
+
+
+def main() -> None:
+    folder = Path(tempfile.mkdtemp())
+    report = folder / "report.jsonl"
+    aloud = subprocess.Popen([sys.argv[1], "--report", str(report)], env=os.environ | {"ALOUD_DATA": str(folder / "data")})
+    index, shortcut = wait_for(report, "ready", seconds=60)
+    check("starts", index is not None, shortcut)
+    keys = list(reversed(desk._parse("Ctrl+Alt+A")[2]))
+
+    # Something with several formats, as a picture or a file would have
+    html = desk.user32.RegisterClipboardFormatW("HTML Format")
+    before = {desk.TEXT: "what was there before\0".encode("utf-16-le"), html: b"<b>before</b>\0"}
+    desk.restore_clipboard(before)
+
+    other = target(SENTENCE)
+    desk.press(*keys)
+    index, text = wait_for(report, "text")
+    check("reads the highlight from another program", text == SENTENCE, text)
+    after = desk.save_clipboard()
+    check("puts the clipboard back", all(after.get(k, b"")[: len(x)] == x for k, x in before.items()), list(after))
+    index, spoken = wait_for(report, "speaking", index or 0, 240)  # the voice is downloaded here
+    check("the voice speaks", index is not None, spoken)
+    screenshot("bar.png")
+    index, _ = wait_for(report, "done", index or 0, 40)
+    check("reads to the end", index is not None, _)
+
+    # The highlight must survive, so that the same keys can be pressed again
+    seen = len(report.read_text("utf-8").splitlines())
+    desk.press(*keys)
+    index, text = wait_for(report, "text", seen)
+    check("leaves the highlight in place", text == SENTENCE, text)
+    wait_for(report, "speaking", index or 0)
+    seen = len(report.read_text("utf-8").splitlines())
+    desk.press(*keys)
+    wait_for(report, "text", seen)
+    index, _ = wait_for(report, "done", seen, 6)
+    check("pressing again stops", index is None)
+    other.kill()
+
+    empty = target("")
+    seen = len(report.read_text("utf-8").splitlines())
+    desk.press(*keys)
+    index, text = wait_for(report, "text", seen)
+    check("nothing highlighted is harmless", index is not None and text == "", text)
+    empty.kill()
+
+    second = subprocess.Popen([sys.argv[1]])
+    time.sleep(8)
+    screenshot("second.png")
+    check("the first copy is still running", aloud.poll() is None)
+    second.kill()
+    log = folder / "data" / "problems.log"
+    errors = log.read_text() if log.exists() else ""
+    check("no problems logged", "Traceback" not in errors, errors[-600:].replace("\n", " | "))
+    aloud.kill()
+    sys.exit(not all(results))
+
+
+main()

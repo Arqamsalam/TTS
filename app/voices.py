@@ -195,11 +195,14 @@ class Voices:
 
     async def speak(self, text: str, voice: str, wanted=None) -> tuple[Path, str]:
         """Return an audio file and the voice that really spoke."""
-        voices = {v["id"]: v for v in await self.all()}
-        if voice not in voices:
-            raise VoiceError("That voice is not available. Choose another one.")
         engine, _, name = voice.partition(":")
-        language = voices[voice]["locale"].split("-")[0]
+        if engine == "kokoro" and name in KOKORO_VOICES:
+            language = "en"  # no need to ask Microsoft for its list first
+        else:
+            voices = {v["id"]: v for v in await self.all()}
+            if voice not in voices:
+                raise VoiceError("That voice is not available. Choose another one.")
+            language = voices[voice]["locale"].split("-")[0]
         spoken = t.for_speech(text, language)
         path = CACHE / f"{hashlib.sha256(f'{voice}|{spoken}'.encode()).hexdigest()}.flac"
         if path.exists():
