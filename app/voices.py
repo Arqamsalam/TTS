@@ -157,11 +157,13 @@ class QuickEngine:
 
         with self._lock:
             session, config = self._load(name)
+            accent = config["espeak"]["voice"]  # each voice only knows the sounds it was trained with
+            accent = "en-gb" if accent == "en" else accent  # the same thing under another name
             with _espeak_lock:
-                sounds = phonemizer.phonemize(text, "en-us", preserve_punctuation=True, with_stress=True).strip()
+                sounds = phonemizer.phonemize(text, accent, preserve_punctuation=True, with_stress=True).strip()
             known, ids = config["phoneme_id_map"], [1, 0]  # start; every sound is followed by a 0
             for sound in unicodedata.normalize("NFD", sounds):
-                if sound in known:
+                if sound in known and sound not in "()":
                     ids += [*known[sound], 0]
             if len(ids) == 2:
                 raise UnsupportedText("This voice could not pronounce that sentence.")

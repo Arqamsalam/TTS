@@ -93,6 +93,35 @@ _SPOKEN_EN = [
 ]
 
 
+_MONEY = {"$": ("dollar", "dollars", "cents"), "£": ("pound", "pounds", "pence"), "€": ("euro", "euros", "cents")}
+
+
+def _say_money(match: re.Match) -> str:
+    sign, whole, part, scale = match.groups()
+    one, many, small = _MONEY[sign]
+    main = f"{whole}{scale or ''} {one if whole == '1' and not scale else many}"
+    return f"{main} and {int(part)} {small}" if part and part != "00" else main
+
+
+def _say_year(match: re.Match) -> str:
+    first, last, ending = match.groups()
+    if first == "20" and last < "10":
+        return match.group()
+    if last == "00":
+        return f"{first} hundred{ending}"
+    return f"{first} {f'oh {int(last)}' if last < '10' else last}{ending}"
+
+
+def _say_numbers(text: str) -> str:
+    """Prices, years and ranges, which the voices would otherwise read sign by sign. The website does the same."""
+    text = re.sub(r"([$£€]\d{1,3})((?:,\d{3})+)", lambda m: m[1] + m[2].replace(",", ""), text)
+    text = re.sub(r"([$£€])(\d+(?:\.\d(?!\d)|\.\d+(?= (?:hundred|thousand|million|billion|trillion)))?)(?:\.(\d\d))?(?!\d|\.\d)"
+                  r"( (?:hundred|thousand|million|billion|trillion))?", _say_money, text)
+    text = re.sub(r"(?<![\d.$£€])(1[1-9]|20)(\d\d)(s?)(?![\d.]\d|\d| (?:dollars|pounds|euros))", _say_year, text)
+    text = re.sub(r"(?<=\d),(?=\d{3})", "", text)
+    return re.sub(r"(\d)\s*[–-]\s*(?=\d)", r"\1 to ", text)
+
+
 def for_speech(text: str, language: str) -> str:
     """What the voice is given. The page still shows the original sentence."""
     text = re.sub(r"\[(?:\d+|[a-z]|citation needed|note \d+)\s*\]", "", text)
@@ -101,6 +130,7 @@ def for_speech(text: str, language: str) -> str:
     if language == "en":
         for pattern, spoken in _SPOKEN_EN:
             text = re.sub(pattern, spoken, text)
+        text = _say_numbers(text)
     return clean(text)
 
 

@@ -170,3 +170,16 @@ def test_resampling_keeps_pitch_and_loudness():
     tone = np.sin(2 * np.pi * 440 * np.arange(22050) / 22050).astype(np.float32)
     out = v.resample(tone, 22050)
     assert len(out) == v.RATE and np.argmax(np.abs(np.fft.rfft(out))) == 440 and 0.95 < out.max() < 1.05
+
+
+def test_prices_and_years_are_said_the_way_people_say_them():
+    from app.text import for_speech
+
+    for written, spoken in {
+        "It cost $1,250 in 1998.": "It cost 1250 dollars in 19 98.",
+        "£3.2 million or $4.50 or €1": "3.2 million pounds or 4 dollars and 50 cents or 1 euro",
+        "From 2005 to 1900, 10-12 of 45,000": "From 2005 to 19 hundred, 10 to 12 of 45000",
+        "$2,000": "2000 dollars",
+    }.items():
+        assert for_speech(written, "en") == spoken
+    assert for_speech("$1,250", "de") == "$1,250"
