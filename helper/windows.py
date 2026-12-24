@@ -260,6 +260,10 @@ def never_take_focus(window_id: int) -> None:
     """Clicking the bar must not take the cursor, or the highlight, away from the program in front."""
     window = user32.GetAncestor(window_id, 2)
     user32.SetWindowLongW(window, -20, user32.GetWindowLongW(window, -20) | 0x08000000 | 0x80)
+    try:  # rounded corners, from Windows 11 on
+        ctypes.WinDLL("dwmapi").DwmSetWindowAttribute(w.HWND(window), 33, ctypes.byref(ctypes.c_int(2)), 4)
+    except OSError:
+        pass
 
 
 _RUN = r"Software\Microsoft\Windows\CurrentVersion\Run"

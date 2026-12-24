@@ -72,7 +72,7 @@ A small program that works everywhere on your computer, not only in the browser.
 
 1. Highlight text in any program: Word, a PDF, an email, an ebook.
 2. Press **Ctrl+Alt+A**.
-3. A small bar appears and reads it. Press the same keys again to stop, or highlight something else and press them to switch.
+3. A small landscape appears and reads it, from sunrise to the stars. Press the same keys again to stop, or highlight something else and press them to switch.
 
 ### Install it
 

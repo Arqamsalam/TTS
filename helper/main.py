@@ -11,10 +11,11 @@ from pathlib import Path
 
 from app import voices as v
 
-from .bar import SPEEDS, VOICES, Bar, SettingsWindow
+from . import sky
+from .bar import SKY_CHOICES, SPEEDS, VOICES, Bar, SettingsWindow
 from .reader import Reader, Speaker
 
-DEFAULTS = {"shortcut": "Ctrl+Alt+A", "voice": v.FALLBACK, "speed": 1, "online": False}
+DEFAULTS = {"shortcut": "Ctrl+Alt+A", "voice": v.FALLBACK, "speed": 1, "online": False, "sky": "moving"}
 
 
 def load_settings(file: Path) -> dict:
@@ -27,6 +28,8 @@ def load_settings(file: Path) -> dict:
         settings["voice"] = DEFAULTS["voice"]
     if settings["speed"] not in SPEEDS:
         settings["speed"] = 1
+    if settings["sky"] not in SKY_CHOICES:
+        settings["sky"] = "moving"
     return settings
 
 
@@ -39,8 +42,8 @@ class Helper:
         tell = lambda *event: self.events.put(event)  # noqa: E731
         self.reader = Reader(self.settings, tell, speaker, voices)
         self.shortcut = desk.Shortcut(lambda: tell("pressed", ""), lambda text: tell("text", text))
-        self.bar = Bar(root, desk, {"toggle": self.toggle, "close": self.close, "speed": self.faster, "settings": self.open_settings})
-        self.bar.speed.config(text=f"{self.settings['speed']:g}\u00d7")
+        self.bar = Bar(root, desk, {"toggle": self.toggle, "close": self.close, "speed": self.faster, "settings": self.open_settings}, self.settings)
+        self.bar.set_speed(self.settings["speed"])
         self.last = ""
         self.settings_window = None
         self._waiting = False
@@ -103,6 +106,14 @@ class Helper:
         self.bar.draw(True)
         self.reader.read(text)
 
+    def on_hills(self, lengths: list[int]) -> None:
+        if self.reader.text and lengths:
+            self.bar.set_text(lengths)
+
+    def on_place(self, index: int) -> None:
+        if self.reader.text:
+            self.bar.set_place(index)
+
     def on_sentence(self, sentence: str) -> None:
         if self.reader.text:
             self._waiting = True
@@ -155,7 +166,7 @@ class Helper:
     def faster(self) -> None:
         speed = SPEEDS[(SPEEDS.index(self.settings["speed"]) + 1) % len(SPEEDS)]
         self.change("speed", speed)
-        self.bar.speed.config(text=f"{speed:g}\u00d7")
+        self.bar.set_speed(speed)
 
     def open_settings(self) -> None:
         if self.settings_window and self.settings_window.window.winfo_exists():
@@ -173,6 +184,8 @@ class Helper:
             return "Another program already uses that shortcut."
         self.settings[name] = value
         self.save()
+        if name == "sky":
+            self.bar.paint()
         return None
 
     def quit(self) -> None:
@@ -181,23 +194,11 @@ class Helper:
         self.root.quit()
 
 
-def picture():
-    """The icon: sound bars on blue."""
-    from PIL import Image, ImageDraw
-
-    image = Image.new("RGBA", (256, 256))
-    draw = ImageDraw.Draw(image)
-    draw.rounded_rectangle((8, 8, 248, 248), 56, fill="#1d3fbb")
-    for x, tall in ((52, 48), (92, 120), (132, 84), (172, 60)):
-        draw.rounded_rectangle((x, 128 - tall / 2, x + 28, 128 + tall / 2), 14, fill="#ffe066")
-    return image
-
-
 def tray(helper: Helper):
     import pystray
 
     later = lambda action: lambda *_: helper.events.put(("run", action))  # noqa: E731
-    icon = pystray.Icon("Aloud", picture(), "Aloud", pystray.Menu(
+    icon = pystray.Icon("Aloud", sky.icon(), "Aloud", pystray.Menu(
         pystray.MenuItem("Settings", later(helper.open_settings), default=True),
         pystray.MenuItem("Stop reading", later(helper.close)),
         pystray.MenuItem("Quit Aloud", later(helper.quit)),
@@ -240,7 +241,7 @@ def main() -> None:
 
     from PIL import ImageTk
 
-    root.iconphoto(True, ImageTk.PhotoImage(picture().resize((64, 64)), master=root))
+    root.iconphoto(True, ImageTk.PhotoImage(sky.icon().resize((64, 64)), master=root))
     helper = Helper(root, desk, folder, Speaker(muted=bool(options.report)), report=report)
     icon = tray(helper)
     helper.start()

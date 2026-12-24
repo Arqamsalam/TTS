@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
+from helper import sky  # noqa: E402
 from helper import windows as desk  # noqa: E402
 
 SENTENCE = "The grey heron stood very still beside the river. Then it caught a fish."
@@ -47,10 +48,12 @@ def target(text: str) -> subprocess.Popen:
     return process
 
 
-def screenshot(name: str) -> None:
+def screenshot(name: str):
     from PIL import ImageGrab
 
-    ImageGrab.grab().save(name)
+    picture = ImageGrab.grab().convert("RGB")
+    picture.save(name)
+    return picture
 
 
 def main() -> None:
@@ -74,7 +77,9 @@ def main() -> None:
     check("puts the clipboard back", all(after.get(k, b"")[: len(x)] == x for k, x in before.items()), list(after))
     index, spoken = wait_for(report, "speaking", index or 0, 240)  # the voice is downloaded here
     check("the voice speaks", index is not None, spoken)
-    screenshot("bar.png")
+    counts = {f"#{r:02x}{g:02x}{b:02x}": n for n, (r, g, b) in screenshot("bar.png").getcolors(1 << 24)}
+    seen = {name: (counts.get(look["ground"], 0), counts.get(look["lit"], 0)) for name, look in sky.SKIES.items()}
+    check("the hills and the play button are on the screen", any(a > 9000 and b > 400 for a, b in seen.values()), seen)
     index, _ = wait_for(report, "done", index or 0, 40)
     check("reads to the end", index is not None, _)
 

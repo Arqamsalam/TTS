@@ -128,3 +128,25 @@ def test_damaged_settings_fall_back(tmp_path):
     for content in ("", "[]", "{", json.dumps({"voice": "gone", "speed": 9})):
         file.write_text(content)
         assert load_settings(file) == DEFAULTS
+
+
+def test_reports_the_hills_and_the_place(tmp_path):
+    reader, events, ended = make(tmp_path)
+    reader.read("One is here. Two is over there.")
+    assert ended.wait(10)
+    assert ("hills", [12, 18]) in events
+    assert [x for kind, x in events if kind == "place"] == [0, 1]
+
+
+def test_the_day_runs_from_dawn_to_night():
+    from datetime import datetime
+
+    from helper import sky
+
+    assert [sky.sky_at(x / 10) for x in range(11)] == [
+        "dawn", "dawn", "morning", "morning", "noon", "noon", "golden", "golden", "sunset", "night", "night"]
+    assert sky.sky_at(0.5, "night") == "night" and sky.sky_at(0.95, "day") == "morning"
+    assert sky.sky_at(sky.time_now(datetime(2026, 1, 1, 23))) == "night"
+    for lengths in ([], [5], [3] * 4000):
+        assert sky.draw_hills(300, 40, 90, lengths, 0.5, "dawn").size == (300, 90)
+    assert sky.icon().size == (256, 256)

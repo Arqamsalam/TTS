@@ -149,12 +149,14 @@ class Reader:
         async with lock:  # the last reading must let go of the speaker first
             problem = None
             busy = asyncio.ensure_future(asyncio.to_thread(self.speaker.open))
+            self.tell("hills", [len(s) for s in sentences])
             try:
                 await asyncio.shield(busy)
                 for i, sentence in enumerate(sentences):
                     for j in range(i, min(i + AHEAD + 1, len(sentences))):
                         if j not in waiting:
                             waiting[j] = asyncio.create_task(self._audio(sentences[j], text))
+                    self.tell("place", i)
                     self.tell("sentence", sentence)
                     try:
                         audio = await waiting[i]

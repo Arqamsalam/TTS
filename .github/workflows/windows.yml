@@ -21,9 +21,9 @@ jobs:
       - name: Make the program
         run: |
           mkdir build -Force
-          python -c "from helper.main import picture; picture().save('build/aloud.ico', sizes=[(16,16),(32,32),(48,48),(256,256)])"
+          python -c "from helper.sky import icon; icon().save('build/aloud.ico', sizes=[(16,16),(32,32),(48,48),(256,256)])"
           python helper/licences.py build/Licences.txt
-          pyinstaller --noconfirm --windowed --name Aloud --icon build/aloud.ico --paths . --collect-all kokoro_onnx --collect-all espeakng_loader --collect-all phonemizer --collect-all language_tags --collect-all langdetect --collect-all segments --collect-all csvw --hidden-import pystray._win32 helper/__main__.py
+          pyinstaller --noconfirm --windowed --name Aloud --icon build/aloud.ico --paths . --collect-all kokoro_onnx --collect-all espeakng_loader --collect-all phonemizer --collect-all language_tags --collect-all langdetect --collect-all segments --collect-all csvw --hidden-import pystray._win32 --hidden-import PIL.ImageTk helper/__main__.py
       - name: Make the installer
         run: |
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q helper\installer.iss
