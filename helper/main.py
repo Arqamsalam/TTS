@@ -15,7 +15,7 @@ from . import sky
 from .bar import SKY_CHOICES, SPEEDS, VOICES, Bar, SettingsWindow
 from .reader import Reader, Speaker
 
-DEFAULTS = {"shortcut": "Ctrl+Alt+A", "voice": v.FALLBACK, "speed": 1, "online": False, "sky": "moving"}
+DEFAULTS = {"shortcut": "Ctrl+Alt+A", "voice": "quick:kristin", "speed": 1, "online": False, "sky": "moving"}
 
 
 def load_settings(file: Path) -> dict:
@@ -80,8 +80,8 @@ class Helper:
             pass
         kokoro = self.reader.voices.kokoro
         if self._waiting and kokoro.state == "downloading":
-            done = f" {kokoro.progress:.0%}" if kokoro.progress else ""
-            self.bar.show(f"Getting the voice ready{done}. This happens once.", quiet=True)
+            self.bar.show(f"Downloading the voice {kokoro.progress:.0%}. This happens once." if kokoro.progress
+                          else "Waking the voice\u2026", quiet=True)
         self.root.after(30, self.poll)
 
     def on_pressed(self, _) -> None:
@@ -184,6 +184,8 @@ class Helper:
             return "Another program already uses that shortcut."
         self.settings[name] = value
         self.save()
+        if name == "voice":
+            self.reader.prepare()
         if name == "sky":
             self.bar.paint()
         return None
@@ -229,6 +231,9 @@ def main() -> None:
     folder.mkdir(parents=True, exist_ok=True)
     logging.basicConfig(filename=folder / "problems.log", filemode="w", level=logging.WARNING)
     v.DATA = folder
+    if hasattr(sys, "_MEIPASS"):  # the installed program brings its voices along
+        v.BUILT_IN = Path(sys._MEIPASS) / "voices"
+        shutil.rmtree(folder / "kokoro", ignore_errors=True)  # what earlier versions downloaded
     # Sound made from private text should not stay behind, so this is emptied at both ends.
     v.CACHE = folder / "sound"
     shutil.rmtree(v.CACHE, ignore_errors=True)

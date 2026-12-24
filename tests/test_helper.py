@@ -18,6 +18,9 @@ class FakeVoices:
         self.kokoro = types.SimpleNamespace(start=lambda: None, state="ready", progress=0)
         self.folder, self.slow, self.said = folder, slow, []
 
+    async def prepare(self, voice):
+        pass
+
     async def all(self):
         return EDGE
 
@@ -150,3 +153,20 @@ def test_the_day_runs_from_dawn_to_night():
     for lengths in ([], [5], [3] * 4000):
         assert sky.draw_hills(300, 40, 90, lengths, 0.5, "dawn").size == (300, 90)
     assert sky.icon().size == (256, 256)
+
+
+def test_the_quick_voice_is_the_first_choice_and_must_be_installed(tmp_path):
+    import asyncio
+
+    pytest.importorskip("tkinter")
+    from helper.main import load_settings
+
+    assert load_settings(tmp_path / "none.json")["voice"] == "quick:kristin"
+    with pytest.raises(v.VoiceError):
+        asyncio.run(v.Voices().speak("Hello.", "quick:nobody"))
+
+
+def test_resampling_keeps_pitch_and_loudness():
+    tone = np.sin(2 * np.pi * 440 * np.arange(22050) / 22050).astype(np.float32)
+    out = v.resample(tone, 22050)
+    assert len(out) == v.RATE and np.argmax(np.abs(np.fft.rfft(out))) == 440 and 0.95 < out.max() < 1.05

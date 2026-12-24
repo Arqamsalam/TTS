@@ -57,6 +57,8 @@ def screenshot(name: str):
 
 
 def main() -> None:
+    # Like an office network that lets nothing through: every voice has to be there already.
+    os.environ |= {name: "http://127.0.0.1:9" for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY")}
     folder = Path(tempfile.mkdtemp())
     report = folder / "report.jsonl"
     aloud = subprocess.Popen([sys.argv[1], "--report", str(report)], env=os.environ | {"ALOUD_DATA": str(folder / "data")})
@@ -75,8 +77,10 @@ def main() -> None:
     check("reads the highlight from another program", text == SENTENCE, text)
     after = desk.save_clipboard()
     check("puts the clipboard back", all(after.get(k, b"")[: len(x)] == x for k, x in before.items()), list(after))
-    index, spoken = wait_for(report, "speaking", index or 0, 240)  # the voice is downloaded here
-    check("the voice speaks", index is not None, spoken)
+    began = time.monotonic()
+    index, spoken = wait_for(report, "speaking", index or 0, 60)
+    took = time.monotonic() - began
+    check("the voice speaks at once, without internet", index is not None and took < 3, f"{took:.1f} s, {spoken}")
     counts = {f"#{r:02x}{g:02x}{b:02x}": n for n, (r, g, b) in screenshot("bar.png").getcolors(1 << 24)}
     seen = {name: (counts.get(look["ground"], 0), counts.get(look["lit"], 0)) for name, look in sky.SKIES.items()}
     check("the hills and the play button are on the screen", any(a > 9000 and b > 400 for a, b in seen.values()), seen)
@@ -115,6 +119,22 @@ def main() -> None:
     screenshot("second.png")
     check("the first copy is still running", aloud.poll() is None)
     second.kill()
+    aloud.kill()
+    aloud.wait()
+    natural = folder / "natural.jsonl"
+    (folder / "data" / "settings.json").write_text(json.dumps({"voice": "kokoro:af_heart"}))
+    aloud = subprocess.Popen([sys.argv[1], "--report", str(natural)], env=os.environ | {"ALOUD_DATA": str(folder / "data")})
+    wait_for(natural, "ready", seconds=60)
+    other = target(SENTENCE)
+    desk.press(*keys)
+    index, _ = wait_for(natural, "text")
+    began = time.monotonic()
+    index, spoken = wait_for(natural, "speaking", index or 0, 60)
+    check("the natural voice speaks without internet", index is not None, f"{time.monotonic() - began:.1f} s, {spoken}")
+    index, _ = wait_for(natural, "done", index or 0, 40)
+    check("the natural voice reads to the end", index is not None, _)
+    other.kill()
+
     log = folder / "data" / "problems.log"
     errors = log.read_text() if log.exists() else ""
     check("no problems logged", "Traceback" not in errors, errors[-600:].replace("\n", " | "))

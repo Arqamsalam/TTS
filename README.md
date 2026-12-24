@@ -80,11 +80,13 @@ A small program that works everywhere on your computer, not only in the browser.
 2. Run it.
 3. Windows may warn that it does not know who made it, because the program is not signed. Choose **More info**, then **Run anyway**.
 
-It needs Windows 10 or 11 and no administrator password. The first time, it downloads the voice (about 330 MB).
-Afterwards English works without internet. Aloud lives next to the clock; click its icon for the settings.
+It needs Windows 10 or 11 and no administrator password. The English voices are included (the download is about 250 MB),
+so it works without internet from the first moment, also on office networks that block downloads. Aloud lives next to the clock; click its icon for the settings.
 
 ### Good to know
 
+- **Voices.** Kristin and John start instantly, even on slow computers. Heart and the other natural voices sound better and need
+  a second or two to begin. Choose in the settings.
 - **Privacy.** Aloud looks at text only when you press the shortcut, and does not watch your keyboard. English stays on your
   computer unless you pick a voice marked online. Other languages use Microsoft's online voices, and Aloud asks before the first one.
 - **Your clipboard.** Aloud copies the highlighted text for a moment and then puts back what you had copied. If you turned on

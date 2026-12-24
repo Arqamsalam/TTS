@@ -108,8 +108,8 @@ class Reader:
         threading.Thread(target=self._loop.run_forever, daemon=True).start()
 
     def prepare(self) -> None:
-        """Fetch the voice now, so that the first press does not have to wait for it."""
-        self._loop.call_soon_threadsafe(self.voices.kokoro.start)
+        """Wake the chosen voice now, so that the first press does not have to wait for it."""
+        asyncio.run_coroutine_threadsafe(self.voices.prepare(self.settings["voice"]), self._loop)
 
     def read(self, text: str) -> None:
         self.stop()

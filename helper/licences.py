@@ -7,7 +7,8 @@ HEAD = """Aloud includes the free components below, each with its own licence.
 The source code of Aloud is at https://github.com/Arqamsalam/TTS
 
 eSpeak NG, https://github.com/espeak-ng/espeak-ng, GNU GPL version 3 or later (text below, under phonemizer)
-Kokoro-82M voice, https://huggingface.co/hexgrad/Kokoro-82M, Apache License 2.0 (downloaded on first start)
+Kokoro-82M voice, https://huggingface.co/hexgrad/Kokoro-82M, Apache License 2.0
+Piper voices Kristin and John, by Bryce Beattie from LibriVox recordings, https://huggingface.co/rhasspy/piper-voices, public domain
 Python, https://www.python.org, PSF License
 """
 

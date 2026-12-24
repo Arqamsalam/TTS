@@ -20,11 +20,13 @@ function runtime(gpu) {
 }
 
 /** Download once, then read from the browser's own storage. */
-async function fetchFile(url, report) {
+async function fetchFile(url, report, near) {
   const cache = await caches.open("aloud-voices").catch(() => null);
   const saved = await cache?.match(url).catch(() => null);
   if (saved) return new Uint8Array(await saved.arrayBuffer());
-  const response = await fetch(url).catch(() => null);
+  // This site's own copy first: some offices block the place the voices come from.
+  let response = near && await fetch(new URL(`./voices/${url.split("/").at(-1)}`, self.location.href)).catch(() => null);
+  if (!response?.ok) response = await fetch(url).catch(() => null);
   if (!response?.ok) throw new Error("The voice could not be downloaded. Check your connection and try again.");
   const length = Number(response.headers.get("content-length"));
   const chunks = [];
@@ -51,7 +53,8 @@ async function engine(name, gpu) {
   loaded = null;
   await old?.model.release();
   let bytes = 0;
-  const get = (url) => fetchFile(url, (more) => { bytes += more; postMessage({ type: "progress", bytes }); });
+  const get = (url) => fetchFile(url, (more) => { bytes += more; postMessage({ type: "progress", bytes }); },
+    name === "kokoro" && !url.endsWith("/model.onnx"));
   const options = gpu
     ? { executionProviders: ["webgpu"] }
     : { executionProviders: ["wasm"], graphOptimizationLevel: "all" };

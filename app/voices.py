@@ -1,4 +1,4 @@
-"""The voices: Kokoro runs on this machine, Edge voices come from Microsoft online."""
+"""The voices: Kokoro and the quick voices run on this machine, Edge voices come from Microsoft online."""
 import asyncio
 import hashlib
 import io
@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import threading
+import unicodedata
 from pathlib import Path
 
 import edge_tts
@@ -33,6 +34,9 @@ KOKORO_VOICES = {
     "bf_emma": "Emma", "bm_george": "George", "bm_fable": "Fable",
 }
 FALLBACK = "kokoro:af_heart"
+# Small voices made with Piper: plainer, but they start speaking at once even on a slow computer.
+QUICK_VOICES = {"kristin": "Kristin", "john": "John"}
+BUILT_IN: Path | None = None  # the folder of voices that came with the program, if any did
 
 
 class VoiceError(Exception):
@@ -62,6 +66,10 @@ class KokoroEngine:
 
     async def _prepare(self) -> None:
         try:
+            if BUILT_IN:
+                self._model = await asyncio.to_thread(self._load, BUILT_IN / "model.onnx", BUILT_IN / "voices.npz")
+                self.state = "ready"
+                return
             folder = DATA / "kokoro"
             folder.mkdir(parents=True, exist_ok=True)
             model, voices = folder / "model.onnx", folder / "voices.npz"
@@ -111,7 +119,8 @@ class KokoroEngine:
         self.start()
         await self._ready.wait()
         if self.state != "ready":
-            raise VoiceError("The Kokoro voice could not be downloaded. Check your connection and try again.")
+            raise VoiceError("This voice could not start. Choose Kristin or John in the settings." if BUILT_IN
+                             else "The Kokoro voice could not be downloaded. Check your connection and try again.")
         async with self._lock:
             if wanted and not await wanted():
                 raise asyncio.CancelledError  # the listener has moved on
@@ -121,6 +130,58 @@ class KokoroEngine:
             except ValueError as error:
                 raise UnsupportedText("This voice could not pronounce that sentence.") from error
         return audio
+
+
+# --- the quick voices -----------------------------------------------------------
+
+
+class QuickEngine:
+    def __init__(self) -> None:
+        self._models: dict = {}
+        self._lock = threading.Lock()
+
+    def _load(self, name: str):
+        if name not in self._models:
+            import onnxruntime
+            from kokoro_onnx.tokenizer import Tokenizer
+
+            Tokenizer()  # tells the phonemizer where eSpeak is
+            config = json.loads((BUILT_IN / f"{name}.json").read_text("utf-8"))
+            session = onnxruntime.InferenceSession(str(BUILT_IN / f"{name}.onnx"), providers=["CPUExecutionProvider"])
+            self._models[name] = session, config
+        return self._models[name]
+
+    def _say(self, text: str, name: str) -> np.ndarray:
+        import phonemizer
+        from kokoro_onnx.tokenizer import _espeak_lock  # shared, because eSpeak does one thing at a time
+
+        with self._lock:
+            session, config = self._load(name)
+            with _espeak_lock:
+                sounds = phonemizer.phonemize(text, "en-us", preserve_punctuation=True, with_stress=True).strip()
+            known, ids = config["phoneme_id_map"], [1, 0]  # start; every sound is followed by a 0
+            for sound in unicodedata.normalize("NFD", sounds):
+                if sound in known:
+                    ids += [*known[sound], 0]
+            if len(ids) == 2:
+                raise UnsupportedText("This voice could not pronounce that sentence.")
+            how = config["inference"]
+            audio = session.run(None, {
+                "input": np.array([[*ids, 2]], np.int64), "input_lengths": np.array([len(ids) + 1], np.int64),
+                "scales": np.array([how["noise_scale"], how["length_scale"], how["noise_w"]], np.float32),
+            })[0].squeeze()
+        audio = audio * (0.5 / max(0.05, np.abs(audio).max()))  # as loud as the natural voices
+        return resample(audio, config["audio"]["sample_rate"])
+
+    async def speak(self, text: str, name: str) -> np.ndarray:
+        if not t.mostly_latin(text):
+            raise UnsupportedText("This voice only reads English. Choose a voice in this language.")
+        return await asyncio.to_thread(self._say, text, name)
+
+
+def resample(audio: np.ndarray, rate: int) -> np.ndarray:
+    count = round(len(audio) * RATE / rate)
+    return (np.fft.irfft(np.fft.rfft(audio), count) * (count / len(audio))).astype(np.float32)
 
 
 # --- Edge ---------------------------------------------------------------------
@@ -176,8 +237,20 @@ async def _edge_voices() -> list[dict]:
 class Voices:
     def __init__(self) -> None:
         self.kokoro = KokoroEngine()
+        self.quick = QuickEngine()
         self._list: list[dict] = []
         self._has_edge = False
+
+    async def prepare(self, voice: str) -> None:
+        """Get a voice ready before it is needed."""
+        engine, _, name = voice.partition(":")
+        if engine == "quick":
+            try:
+                await self.quick.speak("Ready.", name)
+            except Exception:
+                log.exception("A quick voice could not be prepared")
+        else:
+            self.kokoro.start()
 
     async def all(self) -> list[dict]:
         if not self._has_edge:
@@ -196,7 +269,7 @@ class Voices:
     async def speak(self, text: str, voice: str, wanted=None) -> tuple[Path, str]:
         """Return an audio file and the voice that really spoke."""
         engine, _, name = voice.partition(":")
-        if engine == "kokoro" and name in KOKORO_VOICES:
+        if (engine == "kokoro" and name in KOKORO_VOICES) or (engine == "quick" and name in QUICK_VOICES and BUILT_IN):
             language = "en"  # no need to ask Microsoft for its list first
         else:
             voices = {v["id"]: v for v in await self.all()}
@@ -212,6 +285,8 @@ class Voices:
             audio = np.zeros(RATE // 5, np.float32)
         elif engine == "kokoro":
             audio = await self.kokoro.speak(spoken, name, wanted)
+        elif engine == "quick":
+            audio = await self.quick.speak(spoken, name)
         else:
             try:
                 audio = await edge_speak(spoken, name)

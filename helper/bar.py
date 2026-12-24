@@ -5,12 +5,14 @@ from tkinter import ttk
 
 from PIL import ImageTk
 
-from app.voices import KOKORO_VOICES
+from app.voices import KOKORO_VOICES, QUICK_VOICES
 
 from . import sky
 
 SPEEDS = [0.75, 1, 1.25, 1.5, 1.75, 2]
-VOICES = {f"kokoro:{key}": f"{name}, {'British' if key[0] == 'b' else 'American'}" for key, name in KOKORO_VOICES.items()} | {
+VOICES = {f"quick:{key}": f"{name}, starts instantly" for key, name in QUICK_VOICES.items()} | {
+    f"kokoro:{key}": f"{name}, natural, {'British' if key[0] == 'b' else 'American'}" for key, name in KOKORO_VOICES.items()
+} | {
     "edge:en-US-AvaMultilingualNeural": "Ava, online",
     "edge:en-US-AndrewMultilingualNeural": "Andrew, online",
 }
@@ -238,7 +240,7 @@ class SettingsWindow:
 
         def choice(row, label, name, options: dict):
             tk.Label(body, text=label, **plain).grid(row=row, column=0, sticky="w", pady=px(6), padx=(0, px(18)))
-            box = ttk.Combobox(body, values=list(options.values()), state="readonly", width=28, font=("Segoe UI", 10))
+            box = ttk.Combobox(body, values=list(options.values()), state="readonly", width=32, font=("Segoe UI", 10))
             box.set(options.get(settings[name], ""))
             box.grid(row=row, column=1, sticky="w", pady=px(6))
 
